@@ -1,0 +1,32 @@
+#!/bin/sh
+# Helper command for the Dhaksha Inventory server.
+DB=/var/lib/dhaksha-inventory/dhaksha_inventory.db
+PORT=8080
+[ -r /etc/default/dhaksha-inventory ] && . /etc/default/dhaksha-inventory
+export LD_LIBRARY_PATH=/opt/dhaksha-inventory/lib
+export LC_ALL=C.UTF-8
+case "$1" in
+  setup-code)
+    [ "$(id -u)" = "0" ] || { echo "Please run:  sudo dhaksha-inventory setup-code"; exit 1; }
+    [ -f "$DB" ] || { echo "The server has not started yet. Check:  sudo dhaksha-inventory status"; exit 1; }
+    # run as the service user so the database files keep the right owner
+    exec runuser -u dhaksha -- env LD_LIBRARY_PATH="$LD_LIBRARY_PATH" LC_ALL=C.UTF-8 \
+        /opt/dhaksha-inventory/dhaksha_server --database "$DB" --print-setup-code ;;
+  status)
+    systemctl status dhaksha-inventory --no-pager ;;
+  logs)
+    journalctl -u dhaksha-inventory --no-pager -n 100 ;;
+  restart|start|stop)
+    systemctl "$1" dhaksha-inventory ;;
+  open)
+    exec xdg-open "http://localhost:$PORT" ;;
+  backup)
+    OUT="${2:-$HOME/dhaksha_inventory-backup-$(date +%Y%m%d-%H%M%S).db}"
+    systemctl stop dhaksha-inventory 2>/dev/null
+    cp "$DB" "$OUT" && echo "Backup written to $OUT"
+    systemctl start dhaksha-inventory 2>/dev/null ;;
+  *)
+    echo "Dhaksha Inventory - web site: http://localhost:$PORT"
+    echo "Usage: sudo dhaksha-inventory {setup-code|status|logs|restart|start|stop|backup [file]}"
+    echo "       dhaksha-inventory open      (opens the site in the browser)" ;;
+esac

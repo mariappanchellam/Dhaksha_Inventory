@@ -26,6 +26,7 @@ int main(int argc, char *argv[])
         {"cert", "TLS certificate chain in PEM format (enables HTTPS).", "file"},
         {"key", "TLS private key in PEM format.", "file"},
         {"origin", "Allowed CORS origin (default *).", "origin", "*"},
+        {"print-setup-code", "Print the officer setup code stored in the database and exit."},
     });
     parser.process(app);
 
@@ -38,6 +39,11 @@ int main(int argc, char *argv[])
     }
     if (db.setting("officerInviteCode").isEmpty())
         db.setSetting("officerInviteCode", QString::fromLatin1(dcrypto::randomBytes(9).toBase64(QByteArray::Base64UrlEncoding)));
+
+    if (parser.isSet("print-setup-code")) {
+        out << db.setting("officerInviteCode") << Qt::endl;
+        return 0;
+    }
 
     ServerOptions options;
     options.port = parser.value("port").toUShort();

@@ -1,0 +1,12 @@
+# Settings for the Dhaksha Inventory server.
+# After changing this file run:  sudo systemctl restart dhaksha-inventory
+
+# Port of the web site (http://<this-machine>:PORT)
+PORT=8080
+
+# 0.0.0.0 = reachable from other computers, 127.0.0.1 = this computer only
+ADDRESS=0.0.0.0
+
+# Extra options, e.g. to enable HTTPS directly in the server:
+# EXTRA_ARGS="--cert /etc/ssl/dhaksha/fullchain.pem --key /etc/ssl/dhaksha/privkey.pem"
+EXTRA_ARGS=""

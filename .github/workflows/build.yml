@@ -152,15 +152,29 @@ jobs:
           sleep 4
           curl -sf http://localhost:8099/api/health
           curl -sf -o /dev/null http://localhost:8099/
+      - name: Build the .deb installer and test a real installation
+        run: |
+          pkill dhaksha_server || true
+          scripts/package_deb.sh 1.0.${{ github.run_number }}
+          cp build/dhaksha-inventory_1.0.${{ github.run_number }}_amd64.deb dhaksha-inventory_amd64.deb
+          sudo apt-get install -y ./dhaksha-inventory_amd64.deb
+          sleep 3
+          systemctl is-active dhaksha-inventory
+          curl -sf http://localhost:8080/api/health
+          curl -sf -o /dev/null http://localhost:8080/
+          test -n "$(sudo dhaksha-inventory setup-code)"
+          sudo apt-get remove -y dhaksha-inventory
       - uses: actions/upload-artifact@v4
         with:
           name: DhakshaInventory-linux-x64
-          path: build/DhakshaInventory-linux-x64.tar.gz
+          path: |
+            dhaksha-inventory_amd64.deb
+            build/DhakshaInventory-linux-x64.tar.gz
       - name: Attach to the "latest" release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release upload latest build/DhakshaInventory-linux-x64.tar.gz --clobber
+        run: gh release upload latest dhaksha-inventory_amd64.deb build/DhakshaInventory-linux-x64.tar.gz --clobber
 
   android:
     name: 5. Android app (APK)

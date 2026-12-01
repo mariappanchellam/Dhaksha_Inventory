@@ -39,8 +39,21 @@ site, Linux and Android) and published on the
 | File | Use |
 |------|-----|
 | `DhakshaInventory-windows-x64.zip` | Unzip, double-click `start_server.bat`, open `http://localhost:8080` |
-| `DhakshaInventory-linux-x64.tar.gz` | Extract, run `./start_server.sh` |
+| `dhaksha-inventory_amd64.deb` | **Linux installer** (Ubuntu 22.04+/Debian 12+): `sudo apt install ./dhaksha-inventory_amd64.deb`. Runs as a service, starts on boot |
+| `DhakshaInventory-linux-x64.tar.gz` | Any other Linux, no installation: extract, run `./start_server.sh` |
 | `DhakshaInventory-android-arm64.apk` | Optional phone app; type the server address on its sign-in screen |
+
+After installing the Linux package:
+
+```bash
+sudo dhaksha-inventory setup-code   # code for creating the inventory officer account
+sudo dhaksha-inventory status       # is the service running?
+sudo dhaksha-inventory backup       # copy of the database
+```
+
+Port and HTTPS options are in `/etc/default/dhaksha-inventory`; the database is
+`/var/lib/dhaksha-inventory/dhaksha_inventory.db` and is kept when the package
+is removed.
 
 Customers need none of these: they only open the server's web address in a
 browser. The Android APK is signed with a new throw-away key on every build,

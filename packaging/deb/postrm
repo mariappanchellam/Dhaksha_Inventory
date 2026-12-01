@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+[ -d /run/systemd/system ] && systemctl daemon-reload || true
+if [ "$1" = "purge" ]; then
+    # The database is deliberately kept: it holds every request ever made.
+    echo "Dhaksha Inventory: the database in /var/lib/dhaksha-inventory was kept. Delete that folder by hand if you really want to erase all data."
+fi
+exit 0

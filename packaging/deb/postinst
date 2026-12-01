@@ -1,0 +1,34 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+    if ! getent passwd dhaksha >/dev/null; then
+        adduser --system --group --home /var/lib/dhaksha-inventory --no-create-home --gecos "Dhaksha Inventory" dhaksha >/dev/null
+    fi
+    mkdir -p /var/lib/dhaksha-inventory
+    chown dhaksha:dhaksha /var/lib/dhaksha-inventory
+    chmod 750 /var/lib/dhaksha-inventory
+    PORT=8080
+    [ -r /etc/default/dhaksha-inventory ] && . /etc/default/dhaksha-inventory
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+        systemctl enable dhaksha-inventory >/dev/null 2>&1 || true
+        systemctl restart dhaksha-inventory || true
+        sleep 2
+    fi
+    echo
+    echo "  Dhaksha Inventory is installed."
+    echo "  Web site        : http://localhost:$PORT   (or http://<this-computer-address>:$PORT)"
+    if [ -z "$2" ]; then
+        CODE=$(dhaksha-inventory setup-code 2>/dev/null || true)
+        if [ -n "$CODE" ]; then
+            echo "  Officer setup code: $CODE"
+            echo "    -> on the web site choose Inventory Officer > Create an account and enter it."
+        else
+            echo "  Officer setup code: run  sudo dhaksha-inventory setup-code  after the service has started."
+        fi
+    fi
+    echo "  Settings        : /etc/default/dhaksha-inventory"
+    echo "  Database        : /var/lib/dhaksha-inventory/dhaksha_inventory.db  (back this up)"
+    echo
+fi
+exit 0

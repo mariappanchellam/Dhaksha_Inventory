@@ -1,0 +1,27 @@
+[Unit]
+Description=Dhaksha Inventory server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dhaksha
+Group=dhaksha
+# Settings (port, HTTPS certificate ...) live in /etc/default/dhaksha-inventory
+Environment=PORT=8080
+Environment=ADDRESS=0.0.0.0
+EnvironmentFile=-/etc/default/dhaksha-inventory
+Environment=LD_LIBRARY_PATH=/opt/dhaksha-inventory/lib
+Environment=LC_ALL=C.UTF-8
+WorkingDirectory=/var/lib/dhaksha-inventory
+ExecStart=/opt/dhaksha-inventory/dhaksha_server --web-root /opt/dhaksha-inventory/web --database /var/lib/dhaksha-inventory/dhaksha_inventory.db --port ${PORT} --address ${ADDRESS} $EXTRA_ARGS
+Restart=on-failure
+RestartSec=3
+# Hardening: the server only needs its own data folder
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

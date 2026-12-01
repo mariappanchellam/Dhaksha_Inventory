@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Dhaksha Inventory
+Comment=Open the Dhaksha Inventory web site of this computer
+Exec=dhaksha-inventory open
+Icon=dhaksha-inventory
+Terminal=false
+Categories=Office;
