@@ -29,3 +29,19 @@ if(EMSCRIPTEN)
     # Argon2 key derivation needs 32 MiB of working memory on top of the UI.
     target_link_options(dhaksha_inventory PRIVATE -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=128MB)
 endif()
+
+if(ANDROID)
+    # HTTPS on Android needs the OpenSSL libraries packaged inside the APK.
+    include(FetchContent)
+    FetchContent_Declare(android_openssl
+        URL https://github.com/KDAB/android_openssl/archive/refs/heads/master.zip
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(android_openssl)
+    include(${android_openssl_SOURCE_DIR}/android_openssl.cmake)
+    add_android_openssl_libraries(dhaksha_inventory)
+    set_target_properties(dhaksha_inventory PROPERTIES
+        QT_ANDROID_PACKAGE_NAME "in.dhaksha.inventory"
+        QT_ANDROID_APP_NAME "Dhaksha Inventory"
+        QT_ANDROID_VERSION_NAME "1.0"
+        QT_ANDROID_VERSION_CODE 1)
+endif()

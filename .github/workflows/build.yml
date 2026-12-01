@@ -51,7 +51,9 @@ jobs:
           sleep 5
           curl -sf http://localhost:8099/api/health
           curl -sf -o /dev/null http://localhost:8099/api/parts/1/image
-          rm -f smoke.db*
+          taskkill //F //IM dhaksha_server.exe || true
+          sleep 2
+          rm -f smoke.db* || true
       - uses: actions/upload-artifact@v4
         with:
           name: windows-exe
@@ -117,3 +119,82 @@ jobs:
             --title "Dhaksha Inventory (latest build)" \
             --notes "Automatic build of the main branch. Windows: unzip and run start_server.bat."
           gh release upload latest DhakshaInventory-windows-x64.zip --clobber
+
+  linux:
+    name: 4. Linux package
+    needs: [windows-package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl-dev libegl-dev libxkbcommon-dev
+          pip install aqtinstall
+          aqt install-qt linux desktop $QT_VERSION linux_gcc_64 -m qthttpserver qtwebsockets -O $HOME/Qt
+      - name: Build server
+        run: QT_DESKTOP=$HOME/Qt/$QT_VERSION/gcc_64 scripts/build_server.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: build/web
+      - name: Package and smoke test
+        run: |
+          QT_DESKTOP=$HOME/Qt/$QT_VERSION/gcc_64 scripts/package_linux.sh
+          cd build/package-linux/DhakshaInventory
+          ./start_server.sh --port 8099 --database /tmp/smoke.db &
+          sleep 4
+          curl -sf http://localhost:8099/api/health
+          curl -sf -o /dev/null http://localhost:8099/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DhakshaInventory-linux-x64
+          path: build/DhakshaInventory-linux-x64.tar.gz
+      - name: Attach to the "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload latest build/DhakshaInventory-linux-x64.tar.gz --clobber
+
+  android:
+    name: 5. Android app (APK)
+    needs: [windows-package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl-dev
+          pip install aqtinstall
+          aqt install-qt linux desktop $QT_VERSION linux_gcc_64 -O $HOME/Qt
+          aqt install-qt all_os android $QT_VERSION android_arm64_v8a -O $HOME/Qt
+          chmod +x $HOME/Qt/$QT_VERSION/android_arm64_v8a/bin/*
+          yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" > /dev/null
+      - name: Build signed APK
+        run: |
+          # A throw-away signing key is created for every build. To update the app
+          # on a phone, uninstall the previous version first.
+          keytool -genkeypair -keystore $RUNNER_TEMP/ci.keystore -alias dhaksha -keyalg RSA -keysize 2048 \
+                  -validity 10000 -storepass dhaksha-ci -keypass dhaksha-ci -dname "CN=Dhaksha Inventory CI"
+          export QT_ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/ci.keystore QT_ANDROID_KEYSTORE_ALIAS=dhaksha QT_ANDROID_KEYSTORE_STORE_PASS=dhaksha-ci
+          export ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018
+          QT_ANDROID=$HOME/Qt/$QT_VERSION/android_arm64_v8a QT_DESKTOP=$HOME/Qt/$QT_VERSION/gcc_64 scripts/build_android.sh
+          cp build/android/client/android-build/build/outputs/apk/release/android-build-release-signed.apk DhakshaInventory-android-arm64.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DhakshaInventory-android-arm64
+          path: DhakshaInventory-android-arm64.apk
+      - name: Attach to the "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload latest DhakshaInventory-android-arm64.apk --clobber
