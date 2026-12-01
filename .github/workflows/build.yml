@@ -94,12 +94,13 @@ jobs:
           path: build/web
 
   windows-package:
-    name: 3. Windows zip (exe + web site)
+    name: 3. Windows installer and zip
     needs: [windows, web]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: windows-exe
@@ -108,21 +109,70 @@ jobs:
         with:
           name: web
           path: package/DhakshaInventory/web
-      - name: Zip
+      - name: Zip (portable, no installation)
         run: cd package && zip -r -q ../DhakshaInventory-windows-x64.zip DhakshaInventory
+      - name: Build the setup program
+        run: |
+          sudo apt-get update && sudo apt-get install -y nsis
+          cd packaging/windows
+          makensis -V2 -DSRC="$GITHUB_WORKSPACE/package/DhakshaInventory" -DVERSION=1.0.${{ github.run_number }} \
+                   -DOUT="$GITHUB_WORKSPACE/DhakshaInventory-Setup.exe" installer.nsi
+          ls -la "$GITHUB_WORKSPACE/DhakshaInventory-Setup.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: DhakshaInventory-windows-x64
-          path: DhakshaInventory-windows-x64.zip
-      - name: Attach to the "latest" release
+          path: |
+            DhakshaInventory-Setup.exe
+            DhakshaInventory-windows-x64.zip
+      - name: Attach the zip to the "latest" release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           gh release view latest >/dev/null 2>&1 || gh release create latest --target "$GITHUB_SHA" \
             --title "Dhaksha Inventory (latest build)" \
-            --notes "Automatic build of the main branch. Windows: unzip and run start_server.bat."
+            --notes "Automatic build of the main branch. Windows: run DhakshaInventory-Setup.exe."
           gh release upload latest DhakshaInventory-windows-x64.zip --clobber
+
+  windows-installer-test:
+    name: 3b. Install the setup program on Windows and test it
+    needs: [windows-package]
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DhakshaInventory-windows-x64
+      - name: Silent install, run, uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Start-Process -FilePath .\DhakshaInventory-Setup.exe -ArgumentList "/S" -Wait
+          $d = "C:\Program Files\Dhaksha Inventory"
+          $data = "$env:ProgramData\DhakshaInventory"
+          foreach ($f in "dhaksha_server.exe", "dhaksha_inventory.exe", "web\index.html", "web\dhaksha_inventory.wasm",
+                         "start_server.bat", "show_setup_code.bat", "uninstall.exe", "Open Dhaksha Inventory.url") {
+            if (-not (Test-Path "$d\$f")) { throw "missing after install: $f" }
+          }
+          if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Dhaksha Inventory\Start Dhaksha Inventory Server.lnk")) { throw "Start menu shortcut missing" }
+          if (-not (Test-Path $data)) { throw "data folder missing" }
+          Start-Process -FilePath "$d\dhaksha_server.exe" -WorkingDirectory $d -ArgumentList "--web-root","web","--port","8098","--database","$data\dhaksha_inventory.db"
+          Start-Sleep -Seconds 6
+          (Invoke-WebRequest -UseBasicParsing http://localhost:8098/api/health).Content
+          if ((Invoke-WebRequest -UseBasicParsing http://localhost:8098/).StatusCode -ne 200) { throw "web site not served" }
+          $code = & "$d\dhaksha_server.exe" --database "$data\dhaksha_inventory.db" --print-setup-code
+          if (-not $code) { throw "no setup code" }
+          Start-Process -FilePath "$d\uninstall.exe" -ArgumentList "/S","_?=$d" -Wait
+          if (Test-Path "$d\dhaksha_server.exe") { throw "uninstall left the program behind" }
+          if (-not (Test-Path "$data\dhaksha_inventory.db")) { throw "uninstall removed the database" }
+          "Installer test passed"
+      - name: Attach the tested setup program to the "latest" release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload latest DhakshaInventory-Setup.exe --clobber
 
   linux:
     name: 4. Linux package
