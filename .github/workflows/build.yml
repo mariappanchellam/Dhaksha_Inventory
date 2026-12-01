@@ -36,7 +36,10 @@ jobs:
           P=package/DhakshaInventory
           QT="$GITHUB_WORKSPACE/Qt/$QT_WINDOWS_VERSION/msvc2022_64"
           mkdir -p $P
-          cp build/desktop/server/dhaksha_server.exe build/desktop/client/dhaksha_inventory.exe $P/
+          # On Windows Qt places all executables directly in the build folder.
+          find build/desktop -maxdepth 2 \( -name dhaksha_server.exe -o -name dhaksha_inventory.exe \) -exec cp {} $P/ \;
+          ls -la $P
+          test -f $P/dhaksha_server.exe && test -f $P/dhaksha_inventory.exe
           cp packaging/start_server.bat packaging/README_WINDOWS.txt $P/
           "$QT/bin/windeployqt.exe" --release --compiler-runtime --qmldir client/qml $P/dhaksha_inventory.exe
           "$QT/bin/windeployqt.exe" --release $P/dhaksha_server.exe
