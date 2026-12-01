@@ -7,6 +7,8 @@ on:
 
 env:
   QT_VERSION: 6.11.1
+  # The Qt download tool (aqtinstall 3.3) cannot fetch the Windows 6.11 kits yet, so Windows uses 6.10.
+  QT_WINDOWS_VERSION: 6.10.3
   EMSDK_VERSION: 4.0.7
 
 jobs:
@@ -21,18 +23,18 @@ jobs:
         shell: bash
         run: |
           pip install aqtinstall
-          aqt install-qt windows desktop $QT_VERSION win64_msvc2022_64 -m qthttpserver qtwebsockets -O "$GITHUB_WORKSPACE/Qt"
+          aqt install-qt windows desktop $QT_WINDOWS_VERSION win64_msvc2022_64 -m qthttpserver qtwebsockets -O "$GITHUB_WORKSPACE/Qt"
       - name: Build
         shell: bash
         run: |
           cmake -S . -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=Release \
-                -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/Qt/$QT_VERSION/msvc2022_64"
+                -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/Qt/$QT_WINDOWS_VERSION/msvc2022_64"
           cmake --build build/desktop
       - name: Collect exe files and Qt DLLs
         shell: bash
         run: |
           P=package/DhakshaInventory
-          QT="$GITHUB_WORKSPACE/Qt/$QT_VERSION/msvc2022_64"
+          QT="$GITHUB_WORKSPACE/Qt/$QT_WINDOWS_VERSION/msvc2022_64"
           mkdir -p $P
           cp build/desktop/server/dhaksha_server.exe build/desktop/client/dhaksha_inventory.exe $P/
           cp packaging/start_server.bat packaging/README_WINDOWS.txt $P/
