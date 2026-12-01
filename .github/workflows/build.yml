@@ -51,7 +51,7 @@ jobs:
         shell: bash
         run: |
           cd package/DhakshaInventory
-          ./dhaksha_server.exe --port 8099 --database smoke.db &
+          ./dhaksha_server.exe --port 8099 --database smoke.db --import-parts ../../samples/parts_import_example.csv &
           sleep 5
           curl -sf http://localhost:8099/api/health
           curl -sf -o /dev/null http://localhost:8099/api/parts/1/image
