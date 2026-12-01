@@ -1,0 +1,4 @@
+part_no,name,category,description,unit,stock_qty,reorder_level
+DH-PRP-3090-CW,Propeller 30x9.0 CW,Propellers,"Carbon fibre folding propeller, clockwise",Nos,40,10
+DH-MTR-X8,BLDC Motor X8 100KV,Motors,Brushless motor for agri drone arm,Nos,18,6
+DH-NEW-001,Example new part,Hardware,Any text,Nos,5,2
