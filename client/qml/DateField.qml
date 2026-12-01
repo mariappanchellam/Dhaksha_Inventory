@@ -80,7 +80,7 @@ Item {
                     readonly property string iso: model.year + "-" + root.pad(model.month + 1) + "-" + root.pad(model.day)
                     readonly property bool inMonth: model.month === grid.month
                     implicitWidth: 36; implicitHeight: 34; radius: 17
-                    color: iso === root.value ? Theme.primary : (cellHover.hovered && inMonth ? "#E6EEF9" : "transparent")
+                    color: iso === root.value ? Theme.primary : (cellHover.hovered && inMonth ? "#E7F0EB" : "transparent")
                     border.color: model.today && iso !== root.value ? Theme.accent : "transparent"
                     Label {
                         anchors.centerIn: parent

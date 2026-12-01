@@ -58,6 +58,10 @@ public:
     // Opens the platform / browser file picker. callback(fileName, base64Data, textData)
     Q_INVOKABLE void pickFile(const QString &nameFilter, const QJSValue &callback);
     Q_INVOKABLE void saveTextFile(const QString &fileName, const QString &text);
+    Q_INVOKABLE void copyText(const QString &text);
+    // small per-device memory (e.g. the engineer name typed last time)
+    Q_INVOKABLE void remember(const QString &key, const QString &value);
+    Q_INVOKABLE QString recall(const QString &key) const;
 
 signals:
     void serverUrlChanged();

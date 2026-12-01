@@ -2,12 +2,19 @@
 
 Web based spare-part request system written entirely in **Qt 6 / C++ / QML**.
 
-* **Customers** sign in from anywhere, pick parts from an illustrated
-  catalogue, fill in date, service engineer, customer type and CRM ticket
-  number, and submit. A submitted request is locked.
+* **Customers / service engineers** sign in from anywhere and fill the
+  *Spares Request*: ticket number, engineer name, drone serial no., location,
+  urgency, date and customer type; then search the master list by part code or
+  description, add spares with quantities, and submit. A submitted request is
+  locked. It can be copied as text (WhatsApp / e-mail) or downloaded as CSV.
 * The **inventory officer / head** sees every request from every customer,
   filters them, and moves them from *Pending* to *Completed*. A dashboard and a
-  "sent items" ledger show everything that left the store.
+  "sent items" ledger (with HSN, GST and MRP value) show everything that left
+  the store.
+* The **spares master list** is imported from the company price list (part
+  code, description, HSN, GST rate, dealer price, customer price, MRP, activity
+  reference, hours, storage location). Dealer prices are only ever sent to the
+  officer login.
 * Sign-in uses **public key / private key** authentication, and every request
   is digitally signed. See [docs/PUBLIC_KEY_AUTH.md](docs/PUBLIC_KEY_AUTH.md).
 
@@ -94,16 +101,25 @@ Open `http://localhost:8080`.
    *Inventory Officer → Create an account* and enter it. That is the inventory
    head login.
 2. Customers choose *Customer → Create an account* themselves.
-3. In the officer login open **Parts → Import CSV** to load your real part
-   list (save the Excel sheet as CSV; see `samples/parts_import_example.csv`),
-   and upload a photo for each part with **Edit → Upload photo**. Parts
-   without a photo get a generated illustration. The 40 parts present after
-   the first start are **sample data**.
-4. Under **Settings** maintain the *customer type* and *service engineer*
-   drop-down lists.
+3. **Load the price list.** The program ships with an empty master list (the
+   company price list is deliberately not part of this repository). In Excel
+   open the "Spares Price List" sheet, choose *File → Save As → CSV (UTF-8)*,
+   then in the officer login open **Parts → Import price list (CSV)**. The
+   original column headings (`Material`, `Material Description`, `HSN`,
+   `GST Rate`, `Delaer Price (DP)`, `Customer Sale Price (Inc. GST)`,
+   `MRP ...`, `Activity Reference`, `hours`, `S/Location`) are recognised as
+   they are; see `samples/parts_import_example.csv`. Re-importing a newer price
+   list updates prices and keeps photos. Alternatively start the server once
+   with `--import-parts pricelist.csv`.
+4. Upload a photo per part with **Parts → Edit → Upload photo**. Parts without
+   a photo show a generated illustration for their category.
+5. Under **Settings** maintain the *customer type* and *engineer* lists, decide
+   whether customers may see the MRP, and switch stock tracking on if you keep
+   stock quantities in the system.
 
 Server options: `--port`, `--address`, `--database`, `--web-root`,
-`--cert` / `--key` (PEM files, enables HTTPS), `--origin`.
+`--cert` / `--key` (PEM files, enables HTTPS), `--origin`, `--import-parts`,
+`--print-setup-code`.
 
 ### Putting it on the internet
 
@@ -118,25 +134,14 @@ Server options: `--port`, `--address`, `--database`, `--web-root`,
 
 | | Customer | Inventory officer |
 |--|----------|-------------------|
-| Browse catalogue with images, search, categories | ✔ | ✔ (and edit) |
-| Submit request (date, service engineer, customer type, CRM ticket, priority, location, remarks, parts + quantities) | ✔ | |
+| Search the spares master list (list or picture view, categories) | ✔ | ✔ (and edit, import) |
+| Submit request (ticket number, engineer, drone serial no., location, urgency, date, customer type, remarks, spares + quantities) | ✔ | |
+| See dealer price / customer price | ✘ | ✔ |
 | Change a submitted request | ✘ never | ✘ never (only status, note, courier) |
 | See requests | own only | all customers |
-| Filters: status, text search, customer, customer type, engineer, priority, date range, sort | ✔ | ✔ |
+| Filters: status, text search (ticket, drone serial, part ...), customer, customer type, engineer, urgency, date range, sort | ✔ | ✔ |
 | Pending → Processing → Dispatched → Completed, or Reject with reason | view only | ✔ |
 | Dashboard, sent-items ledger with CSV export, stock levels, users | | ✔ |
 
-Stock is reduced automatically, once, when a request is marked dispatched or
-completed.
-
-## Screenshots
-
-| Login (two separate logins) | Customer: catalogue + request form |
-|---|---|
-| ![login](docs/screenshots/login.png) | ![catalogue](docs/screenshots/customer_catalogue.png) |
-
-| Officer dashboard | Request detail with signature check |
-|---|---|
-| ![dashboard](docs/screenshots/officer_dashboard.png) | ![detail](docs/screenshots/request_detail.png) |
-
-![sent items](docs/screenshots/sent_items.png)
+With stock tracking switched on (Settings), stock is reduced automatically,
+once, when a request is marked dispatched or completed.

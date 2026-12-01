@@ -6,6 +6,8 @@
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
+#include <QJsonObject>
 #include <QTextStream>
 
 int main(int argc, char *argv[])
@@ -26,6 +28,7 @@ int main(int argc, char *argv[])
         {"cert", "TLS certificate chain in PEM format (enables HTTPS).", "file"},
         {"key", "TLS private key in PEM format.", "file"},
         {"origin", "Allowed CORS origin (default *).", "origin", "*"},
+        {"import-parts", "Import a price list CSV into the catalogue at start-up.", "file"},
         {"print-setup-code", "Print the officer setup code stored in the database and exit."},
     });
     parser.process(app);
@@ -43,6 +46,21 @@ int main(int argc, char *argv[])
     if (parser.isSet("print-setup-code")) {
         out << db.setting("officerInviteCode") << Qt::endl;
         return 0;
+    }
+
+    if (parser.isSet("import-parts")) {
+        QFile f(parser.value("import-parts"));
+        if (!f.open(QIODevice::ReadOnly)) {
+            out << "Cannot read " << parser.value("import-parts") << Qt::endl;
+            return 1;
+        }
+        const QJsonObject r = db.importPartsCsv(QString::fromUtf8(f.readAll()), false);
+        if (r.contains("error")) {
+            out << "Import failed: " << r.value("error").toString() << Qt::endl;
+            return 1;
+        }
+        out << "Imported price list: " << r.value("created").toInt() << " new, " << r.value("updated").toInt()
+            << " updated, " << r.value("skipped").toInt() << " skipped" << Qt::endl;
     }
 
     ServerOptions options;

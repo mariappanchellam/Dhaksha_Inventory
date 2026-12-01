@@ -9,7 +9,26 @@ Dialog {
     property bool officer: false
     property var req: null
     property bool saving: false
+    property bool trackStock: false
     signal changed()
+
+    // Plain-text version for WhatsApp / e-mail (same layout as the offline request page).
+    function asText() {
+        var r = req, lines = ["SPARES REQUEST " + r.requestNo, "Ticket: " + r.crmTicket, "Engineer: " + r.serviceEngineer,
+                              "Drone Serial No: " + r.droneSerial, "Location: " + r.location, "Urgency: " + r.urgency,
+                              "Customer type: " + r.customerType, "Date: " + Theme.fmtDate(r.requestDate), "Status: " + Theme.statusLabel(r.status), ""]
+        for (var i = 0; i < r.items.length; i++)
+            lines.push((i + 1) + ". " + r.items[i].partNo + " - " + r.items[i].partName + " x " + r.items[i].qty)
+        if (r.remarks) lines.push("", "Remarks: " + r.remarks)
+        return lines.join("\n")
+    }
+    function asCsv() {
+        var r = req, rows = [["Request no", "Ticket", "Drone serial", "Engineer", "Location", "Urgency", "Customer type", "Date", "Status", "Part code", "Description", "Qty", "Remarks"]]
+        for (var i = 0; i < r.items.length; i++)
+            rows.push([r.requestNo, r.crmTicket, r.droneSerial, r.serviceEngineer, r.location, r.urgency, r.customerType, r.requestDate, r.status,
+                       r.items[i].partNo, r.items[i].partName, r.items[i].qty, r.remarks])
+        return rows.map(function (x) { return x.map(Theme.csvCell).join(",") }).join("\r\n")
+    }
 
     parent: Overlay.overlay
     anchors.centerIn: parent
@@ -29,6 +48,7 @@ Dialog {
         req = null
         note.text = ""; courier.text = ""; tracking.text = ""
         open()
+        Backend.call("GET", "/api/meta", null, function (ok, data) { if (ok) trackStock = data.trackStock })
         Backend.call("GET", "/api/requests/" + id, null, function (ok, data, error) {
             if (!ok) { Theme.error(error); close(); return }
             req = data.request
@@ -75,7 +95,7 @@ Dialog {
                     ColumnLayout {
                         spacing: 0
                         Text { text: dialog.req ? dialog.req.requestNo : ""; color: "white"; font.pixelSize: 22; font.bold: true }
-                        Text { text: dialog.req ? "Submitted " + Theme.fmtDateTime(dialog.req.createdAt) : ""; color: "#B4C5DB"; font.pixelSize: 12 }
+                        Text { text: dialog.req ? "Submitted " + Theme.fmtDateTime(dialog.req.createdAt) : ""; color: "#BFD3C8"; font.pixelSize: 12 }
                     }
                     Item { Layout.fillWidth: true }
                     Rectangle {
@@ -110,11 +130,12 @@ Dialog {
                             model: !dialog.req ? [] : [
                                 { k: "Customer", v: dialog.req.customerName + (dialog.req.customerCompany ? "\n" + dialog.req.customerCompany : "") },
                                 { k: "Request date", v: Theme.fmtDate(dialog.req.requestDate) },
-                                { k: "CRM ticket number", v: dialog.req.crmTicket },
-                                { k: "Service engineer", v: dialog.req.serviceEngineer },
+                                { k: "Ticket number", v: dialog.req.crmTicket },
+                                { k: "Engineer name", v: dialog.req.serviceEngineer },
+                                { k: "Drone serial no.", v: dialog.req.droneSerial || "—" },
+                                { k: "Location", v: dialog.req.location || "—" },
+                                { k: "Urgency", v: dialog.req.urgency },
                                 { k: "Customer type", v: dialog.req.customerType },
-                                { k: "Priority", v: dialog.req.priority },
-                                { k: "Delivery location", v: dialog.req.deliveryLocation || "—" },
                                 { k: "Courier / tracking", v: (dialog.req.courier || "—") + (dialog.req.trackingNo ? "  ·  " + dialog.req.trackingNo : "") },
                                 { k: "Handled by", v: dialog.req.handledBy || "—" }
                             ]
@@ -130,7 +151,7 @@ Dialog {
                     }
                     Rectangle {
                         visible: dialog.req && dialog.req.remarks !== ""
-                        Layout.fillWidth: true; radius: 10; color: "#F6F8FC"
+                        Layout.fillWidth: true; radius: 10; color: "#F7F5EF"
                         implicitHeight: remarksText.implicitHeight + 24
                         Text { id: remarksText; x: 14; y: 12; width: parent.width - 28; wrapMode: Text.Wrap; color: Theme.text; font.pixelSize: 13
                             text: dialog.req ? "Customer remarks:  " + dialog.req.remarks : "" }
@@ -144,7 +165,7 @@ Dialog {
                     }
 
                     // items
-                    Text { text: dialog.req ? "Parts requested  (" + dialog.req.itemCount + " parts · qty " + dialog.req.totalQty + ")" : ""; color: Theme.text; font.pixelSize: 16; font.bold: true }
+                    Text { text: dialog.req ? "Spares requested  (" + dialog.req.itemCount + " parts · qty " + dialog.req.totalQty + (dialog.req.totalValue !== undefined ? " · MRP value " + Theme.money(dialog.req.totalValue) : "") + ")" : ""; color: Theme.text; font.pixelSize: 16; font.bold: true }
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 8
@@ -154,17 +175,22 @@ Dialog {
                                 id: item
                                 required property var modelData
                                 Layout.fillWidth: true
-                                implicitHeight: 68; radius: 12; color: "#F6F8FC"
+                                implicitHeight: 68; radius: 12; color: "#F7F5EF"
                                 RowLayout {
                                     anchors.fill: parent; anchors.margins: 8; spacing: 12
                                     PartImage { Layout.preferredWidth: 70; Layout.preferredHeight: 52; partId: item.modelData.partId; version: item.modelData.partUpdatedAt }
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 0
                                         Text { Layout.fillWidth: true; text: item.modelData.partName; color: Theme.text; font.pixelSize: 14; font.bold: true; elide: Text.ElideRight }
-                                        Text { text: item.modelData.partNo; color: Theme.muted; font.pixelSize: 12 }
+                                        Text { text: item.modelData.partNo + (item.modelData.hsn ? "  ·  HSN " + item.modelData.hsn : ""); color: Theme.muted; font.pixelSize: 12 }
                                     }
                                     Text {
-                                        visible: dialog.officer
+                                        visible: item.modelData.unitPrice !== undefined
+                                        text: visible ? Theme.money(item.modelData.unitPrice) + " each" : ""
+                                        color: Theme.muted; font.pixelSize: 12
+                                    }
+                                    Text {
+                                        visible: dialog.officer && dialog.trackStock
                                         text: "stock " + item.modelData.stockQty
                                         color: item.modelData.stockQty >= item.modelData.qty ? Theme.good : Theme.bad; font.pixelSize: 12
                                     }
@@ -232,7 +258,7 @@ Dialog {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: footCol.implicitHeight + 28
-                color: "#F6F8FC"
+                color: "#F7F5EF"
                 bottomLeftRadius: 16; bottomRightRadius: 16
                 Rectangle { width: parent.width; height: 1; color: Theme.line }
                 ColumnLayout {
@@ -244,6 +270,12 @@ Dialog {
                         Layout.fillWidth: true; wrapMode: Text.Wrap
                         text: "Submitted requests are locked and cannot be edited. Contact Dhaksha inventory if something needs to change."
                         color: Theme.muted; font.pixelSize: 12
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 8
+                        Button { text: "Copy request"; flat: true; onClicked: { Backend.copyText(dialog.asText()); Theme.notify("Copied. Paste it into WhatsApp or e-mail.") } }
+                        Button { text: "Download CSV"; flat: true; onClicked: Backend.saveTextFile("spares_" + dialog.req.requestNo + ".csv", dialog.asCsv()) }
+                        Item { Layout.fillWidth: true }
                     }
                     RowLayout {
                         visible: dialog.officer && dialog.nextStates.length > 0

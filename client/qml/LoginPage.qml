@@ -42,7 +42,7 @@ Item {
         clip: true
         gradient: Gradient {
             GradientStop { position: 0; color: Theme.navy }
-            GradientStop { position: 1; color: "#1B4F8A" }
+            GradientStop { position: 1; color: "#1F6B4F" }
         }
         Repeater { // slow floating circles
             model: 5
@@ -73,7 +73,7 @@ Item {
             Text {
                 Layout.fillWidth: true
                 text: "Request spare parts from anywhere in the world and follow every request until it is delivered."
-                color: "#C9D8EC"; font.pixelSize: 17; wrapMode: Text.Wrap; lineHeight: 1.25
+                color: "#CFE3D8"; font.pixelSize: 17; wrapMode: Text.Wrap; lineHeight: 1.25
             }
             Item { implicitHeight: 12 }
             Repeater {
@@ -131,7 +131,7 @@ Item {
                 // two different logins
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 46; radius: 12; color: "#EDF1F7"
+                    height: 46; radius: 12; color: "#ECE8DD"
                     Rectangle {
                         width: parent.width / 2 - 4; height: parent.height - 8; y: 4; radius: 9
                         x: page.role === "customer" ? 4 : parent.width / 2

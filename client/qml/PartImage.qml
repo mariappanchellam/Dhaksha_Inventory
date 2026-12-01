@@ -5,7 +5,7 @@ Rectangle {
     id: root
     property var partId: 0
     property string version: ""
-    color: "#E6ECF4"
+    color: "#E9E5DA"
     radius: 10
     clip: true
 

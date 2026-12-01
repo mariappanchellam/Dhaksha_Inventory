@@ -8,10 +8,10 @@ Item {
     id: view
     property var rows: []
     property var byPart: []
-    property var totals: ({ qty: 0, requests: 0, parts: 0, customers: 0 })
+    property var totals: ({ qty: 0, requests: 0, parts: 0, customers: 0, value: 0 })
     property var customers: [{ text: "All customers", value: 0 }]
     property bool summary: false
-    readonly property var widths: [150, 130, 0, 190, 70, 190, 120, 150]   // 0 = stretch
+    readonly property var widths: [150, 130, 0, 180, 70, 110, 190, 120, 150]   // 0 = stretch
 
     function load() {
         if (!Backend.loggedIn) return
@@ -31,11 +31,12 @@ Item {
         })
     }
     function exportCsv() {
-        var lines = ["Sent on,Request no,Status,Customer,Company,Part no,Part name,Category,Qty,Unit,CRM ticket,Service engineer,Courier,Tracking no,Delivery location"]
+        var lines = ["Sent on,Request no,Status,Customer,Company,Part code,Description,Category,HSN,GST %,Qty,Unit,MRP (exc. GST),Value,Ticket,Drone serial,Engineer,Location,Urgency,Courier,Tracking no"]
         for (var i = 0; i < rows.length; i++) {
             var r = rows[i]
             lines.push([Theme.fmtDateTime(r.sentAt), r.requestNo, r.status, r.customerName, r.customerCompany, r.partNo, r.partName, r.category,
-                        r.qty, r.unit, r.crmTicket, r.serviceEngineer, r.courier, r.trackingNo, r.deliveryLocation].map(Theme.csvCell).join(","))
+                        r.hsn, r.gstRate, r.qty, r.unit, r.unitPrice.toFixed(2), r.lineValue.toFixed(2), r.crmTicket, r.droneSerial, r.serviceEngineer,
+                        r.location, r.urgency, r.courier, r.trackingNo].map(Theme.csvCell).join(","))
         }
         Backend.saveTextFile("dhaksha-sent-items-" + Backend.today() + ".csv", lines.join("\r\n"))
     }
@@ -54,7 +55,7 @@ Item {
                 spacing: 0
                 Text { text: "Items sent from inventory"; color: Theme.text; font.pixelSize: 22; font.bold: true }
                 Text { color: Theme.muted; font.pixelSize: 13
-                    text: view.totals.qty + " items · " + view.totals.parts + " different parts · " + view.totals.requests + " requests · " + view.totals.customers + " customers" }
+                    text: view.totals.qty + " items · " + view.totals.parts + " different parts · " + view.totals.requests + " requests · " + view.totals.customers + " customers · MRP value " + Theme.money(view.totals.value) }
             }
             Item { Layout.fillWidth: true }
             Button { text: "Export CSV (Excel)"; highlighted: true; enabled: view.rows.length > 0; onClicked: view.exportCsv() }
@@ -62,7 +63,7 @@ Item {
         Flow {
             Layout.fillWidth: true
             spacing: 10
-            TextField { id: search; width: 260; placeholderText: "Search part, request, customer, tracking"; onTextChanged: debounce.restart() }
+            TextField { id: search; width: 260; placeholderText: "Search part, ticket, drone serial, customer"; onTextChanged: debounce.restart() }
             ComboBox { id: customerBox; width: 220; model: view.customers; textRole: "text"; valueRole: "value"; onActivated: view.load() }
             DateField { id: fromDate; width: 160; label: "Sent from"; clearable: true; onValueChanged: debounce.restart() }
             DateField { id: toDate; width: 160; label: "Sent to"; clearable: true; onValueChanged: debounce.restart() }
@@ -80,7 +81,7 @@ Item {
                 id: hscroll
                 anchors.fill: parent; anchors.margins: 1
                 visible: !view.summary
-                contentWidth: Math.max(width, 1180)
+                contentWidth: Math.max(width, 1460)
                 flickableDirection: Flickable.HorizontalFlick
                 clip: true
                 ScrollBar.horizontal: ScrollBar {}
@@ -88,7 +89,7 @@ Item {
                 component Cell: Text {
                     property int col: 0
                     property real total: hscroll.contentWidth - 32
-                    width: view.widths[col] > 0 ? view.widths[col] : Math.max(180, total - 1000 - 8 * 12)
+                    width: view.widths[col] > 0 ? view.widths[col] : Math.max(180, total - 1100 - 9 * 12)
                     elide: Text.ElideRight
                     font.pixelSize: 13
                     color: Theme.text
@@ -97,11 +98,11 @@ Item {
                 }
                 Rectangle {
                     id: header
-                    width: hscroll.contentWidth; height: 44; color: "#F1F4F9"
+                    width: hscroll.contentWidth; height: 44; color: "#EFECE3"
                     Row {
                         x: 16; height: parent.height; spacing: 12
                         Repeater {
-                            model: ["Sent on", "Request", "Part", "Customer", "Qty", "CRM / engineer", "Status", "Courier / tracking"]
+                            model: ["Sent on", "Request", "Part", "Customer", "Qty", "MRP value", "Ticket / drone", "Status", "Courier / tracking"]
                             Cell { required property string modelData; required property int index; col: index; text: modelData; color: Theme.muted; font.bold: true; font.pixelSize: 12 }
                         }
                     }
@@ -122,7 +123,7 @@ Item {
                         required property var modelData
                         required property int index
                         width: list.width; height: 56
-                        color: index % 2 ? "#FAFBFD" : "white"
+                        color: index % 2 ? "#FBFAF6" : "white"
                         Row {
                             x: 16; height: parent.height; spacing: 12
                             Cell { col: 0; text: Theme.fmtDateTime(line.modelData.sentAt); color: Theme.muted }
@@ -140,10 +141,11 @@ Item {
                             }
                             Cell { col: 3; text: line.modelData.customerName + (line.modelData.customerCompany ? " · " + line.modelData.customerCompany : "") }
                             Cell { col: 4; text: line.modelData.qty + " " + line.modelData.unit; font.bold: true }
-                            Cell { col: 5; text: line.modelData.crmTicket + " · " + line.modelData.serviceEngineer; color: Theme.muted }
-                            Item { width: view.widths[6]; height: parent.height
+                            Cell { col: 5; text: Theme.money(line.modelData.lineValue) }
+                            Cell { col: 6; text: line.modelData.crmTicket + " · " + line.modelData.droneSerial; color: Theme.muted }
+                            Item { width: view.widths[7]; height: parent.height
                                 StatusBadge { anchors.verticalCenter: parent.verticalCenter; status: line.modelData.status } }
-                            Cell { col: 7; text: (line.modelData.courier || "—") + (line.modelData.trackingNo ? " · " + line.modelData.trackingNo : ""); color: Theme.muted }
+                            Cell { col: 8; text: (line.modelData.courier || "—") + (line.modelData.trackingNo ? " · " + line.modelData.trackingNo : ""); color: Theme.muted }
                         }
                     }
                 }
@@ -165,7 +167,7 @@ Item {
                     rows: {
                         var out = []
                         for (var i = 0; i < view.byPart.length; i++)
-                            out.push({ name: view.byPart[i].partName + "   (" + view.byPart[i].partNo + ")", value: view.byPart[i].qty, sub: view.byPart[i].requests + " request(s)" })
+                            out.push({ name: view.byPart[i].partName + "   (" + view.byPart[i].partNo + ")", value: view.byPart[i].qty, sub: view.byPart[i].requests + " request(s) · " + Theme.money(view.byPart[i].value) })
                         return out
                     }
                 }

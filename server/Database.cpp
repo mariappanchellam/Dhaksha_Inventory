@@ -3,6 +3,7 @@
 #include <QDate>
 #include <QDateTime>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSet>
 #include <QSqlError>
 #include <QSqlRecord>
@@ -54,12 +55,28 @@ QJsonValue toJsonValue(const QVariant &v)
 }
 
 // Minimal RFC-4180 style CSV parser (quotes, embedded commas / newlines).
-QList<QStringList> parseCsv(const QString &text)
+// The delimiter (comma, semicolon or tab) is detected from the header line.
+QList<QStringList> parseCsv(QString text)
 {
+    if (text.startsWith(QChar(0xFEFF)))
+        text.remove(0, 1);
+    const QString firstLine = text.left(text.indexOf(QLatin1Char('\n')));
+    QChar sep = QLatin1Char(',');
+    for (const QChar candidate : {QLatin1Char(';'), QLatin1Char('\t')})
+        if (firstLine.count(candidate) > firstLine.count(sep))
+            sep = candidate;
+
     QList<QStringList> out;
     QStringList row;
     QString field;
     bool quoted = false;
+    auto endRow = [&] {
+        row << field.trimmed();
+        field.clear();
+        if (row.size() > 1 || !row.first().isEmpty())
+            out << row;
+        row.clear();
+    };
     for (int i = 0; i < text.size(); ++i) {
         const QChar c = text.at(i);
         if (quoted) {
@@ -75,22 +92,16 @@ QList<QStringList> parseCsv(const QString &text)
             }
         } else if (c == QLatin1Char('"')) {
             quoted = true;
-        } else if (c == QLatin1Char(',') || c == QLatin1Char('\t') || c == QLatin1Char(';')) {
+        } else if (c == sep) {
             row << field.trimmed();
             field.clear();
         } else if (c == QLatin1Char('\n')) {
-            row << field.trimmed();
-            field.clear();
-            if (row.size() > 1 || !row.first().isEmpty())
-                out << row;
-            row.clear();
+            endRow();
         } else if (c != QLatin1Char('\r')) {
             field += c;
         }
     }
-    row << field.trimmed();
-    if (row.size() > 1 || !row.first().isEmpty())
-        out << row;
+    endRow();
     return out;
 }
 
@@ -207,12 +218,6 @@ bool Database::migrate(QString *error)
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_requests_status ON requests(status)"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_items_request ON request_items(request_id)"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_events_request ON request_events(request_id)"),
-        // Database-level guarantee for "a submitted request cannot be modified":
-        // the customer-entered columns and the line items are frozen forever.
-        QStringLiteral("CREATE TRIGGER IF NOT EXISTS trg_requests_immutable BEFORE UPDATE OF "
-                       "client_uuid,user_id,request_date,service_engineer,customer_type,crm_ticket,priority,"
-                       "delivery_location,remarks,payload,signature,created_at ON requests "
-                       "BEGIN SELECT RAISE(ABORT,'submitted requests are immutable'); END"),
         QStringLiteral("CREATE TRIGGER IF NOT EXISTS trg_items_no_update BEFORE UPDATE ON request_items "
                        "BEGIN SELECT RAISE(ABORT,'submitted request items are immutable'); END"),
         QStringLiteral("CREATE TRIGGER IF NOT EXISTS trg_items_no_delete BEFORE DELETE ON request_items "
@@ -226,6 +231,32 @@ bool Database::migrate(QString *error)
             return false;
         }
     }
+
+    // Columns added after the first release (keeps existing databases working).
+    auto addColumn = [this](const char *table, const char *column, const char *decl) {
+        const int exists = scalar(QStringLiteral("SELECT COUNT(*) FROM pragma_table_info('%1') WHERE name=?")
+                                      .arg(QLatin1String(table)), {QLatin1String(column)}).toInt();
+        if (!exists)
+            run(QStringLiteral("ALTER TABLE %1 ADD COLUMN %2 %3").arg(QLatin1String(table), QLatin1String(column), QLatin1String(decl)));
+    };
+    addColumn("parts", "hsn", "TEXT NOT NULL DEFAULT ''");
+    addColumn("parts", "gst_rate", "REAL NOT NULL DEFAULT 0");        // percent, e.g. 18
+    addColumn("parts", "dealer_price", "REAL NOT NULL DEFAULT 0");    // excl. GST
+    addColumn("parts", "customer_price", "REAL NOT NULL DEFAULT 0");  // customer sale price incl. GST
+    addColumn("parts", "mrp", "REAL NOT NULL DEFAULT 0");             // excl. GST
+    addColumn("parts", "activity", "TEXT NOT NULL DEFAULT ''");
+    addColumn("parts", "hours", "REAL NOT NULL DEFAULT 0");
+    addColumn("parts", "store_location", "TEXT NOT NULL DEFAULT ''");
+    addColumn("requests", "drone_serial", "TEXT NOT NULL DEFAULT ''");
+    addColumn("request_items", "unit_price", "REAL NOT NULL DEFAULT 0");
+
+    // Database-level guarantee for "a submitted request cannot be modified":
+    // the customer-entered columns and the line items are frozen forever.
+    run(QStringLiteral("DROP TRIGGER IF EXISTS trg_requests_immutable"));
+    run(QStringLiteral("CREATE TRIGGER IF NOT EXISTS trg_requests_locked BEFORE UPDATE OF "
+                       "client_uuid,user_id,request_date,service_engineer,customer_type,crm_ticket,priority,"
+                       "delivery_location,drone_serial,remarks,payload,signature,created_at ON requests "
+                       "BEGIN SELECT RAISE(ABORT,'submitted requests are immutable'); END"));
     return true;
 }
 
@@ -238,63 +269,12 @@ void Database::seed()
     if (setting(QStringLiteral("serviceEngineers")).isEmpty())
         setListSetting(QStringLiteral("serviceEngineers"), {});
 
-    if (partCount() > 0 || setting(QStringLiteral("seeded")) == QLatin1String("1"))
-        return;
-
-    // SAMPLE catalogue so the system is usable on first start. Replace it with the
-    // real Dhaksha part list through "Parts > Import CSV" in the officer login.
-    struct Seed { const char *no, *name, *category, *desc, *unit; int stock, reorder; };
-    static const Seed kParts[] = {
-        {"DH-PRP-3090-CW", "Propeller 30x9.0 CW", "Propellers", "Carbon fibre folding propeller, clockwise", "Nos", 40, 10},
-        {"DH-PRP-3090-CCW", "Propeller 30x9.0 CCW", "Propellers", "Carbon fibre folding propeller, counter-clockwise", "Nos", 40, 10},
-        {"DH-PRP-2480-SET", "Propeller 24x8.0 Pair", "Propellers", "CW + CCW matched pair", "Set", 25, 8},
-        {"DH-PRP-CLAMP", "Propeller Clamp", "Propellers", "Folding propeller clamp with screws", "Nos", 60, 15},
-        {"DH-MTR-X8", "BLDC Motor X8 100KV", "Motors", "Brushless motor for agri drone arm", "Nos", 18, 6},
-        {"DH-MTR-X6", "BLDC Motor X6 180KV", "Motors", "Brushless motor, medium class", "Nos", 14, 6},
-        {"DH-MTR-MNT", "Motor Mount", "Motors", "Aluminium motor mount for 40 mm arm", "Nos", 30, 8},
-        {"DH-MTR-BRG", "Motor Bearing Kit", "Motors", "Replacement bearing set", "Set", 22, 6},
-        {"DH-ESC-80A", "ESC 80A FOC", "Electronics", "Electronic speed controller 80A", "Nos", 20, 6},
-        {"DH-ESC-120A", "ESC 120A FOC", "Electronics", "Electronic speed controller 120A", "Nos", 12, 4},
-        {"DH-FC-CUBE", "Flight Controller", "Electronics", "Autopilot unit with carrier board", "Nos", 6, 3},
-        {"DH-PDB-12S", "Power Distribution Board 12S", "Electronics", "High current PDB", "Nos", 9, 3},
-        {"DH-PWR-MOD", "Power Module", "Electronics", "Voltage / current sensing module", "Nos", 11, 4},
-        {"DH-GPS-RTK", "GNSS Module (RTK)", "Navigation", "RTK capable GNSS receiver with compass", "Nos", 7, 3},
-        {"DH-GPS-STD", "GNSS Module (Standard)", "Navigation", "GNSS receiver with compass", "Nos", 10, 4},
-        {"DH-RDR-ALT", "Terrain Radar", "Navigation", "Downward altitude radar", "Nos", 5, 2},
-        {"DH-RDR-OBS", "Obstacle Avoidance Radar", "Navigation", "Forward obstacle radar", "Nos", 4, 2},
-        {"DH-BAT-12S22", "Battery 12S 22000mAh", "Power", "Smart LiPo flight battery", "Nos", 16, 6},
-        {"DH-BAT-14S30", "Battery 14S 30000mAh", "Power", "Smart LiPo flight battery", "Nos", 8, 4},
-        {"DH-CHG-3000", "Battery Charger 3000W", "Power", "Dual channel fast charger", "Nos", 5, 2},
-        {"DH-CON-AS150", "AS150U Connector Pair", "Power", "Anti-spark battery connector", "Set", 45, 12},
-        {"DH-FRM-ARM", "Folding Arm Assembly", "Frame", "Carbon arm tube with folding joint", "Nos", 10, 4},
-        {"DH-FRM-FOLD", "Arm Folding Joint", "Frame", "Aluminium folding mechanism", "Nos", 18, 6},
-        {"DH-FRM-LG", "Landing Gear Leg", "Frame", "Carbon landing gear tube", "Nos", 20, 6},
-        {"DH-FRM-TJNT", "Landing Gear T-Joint", "Frame", "T connector for landing gear", "Nos", 26, 8},
-        {"DH-FRM-CNPY", "Canopy Cover", "Frame", "Top canopy shell", "Nos", 6, 2},
-        {"DH-SPR-TANK10", "Spray Tank 10L", "Spraying System", "Chemical tank with cap", "Nos", 7, 3},
-        {"DH-SPR-PUMP", "Diaphragm Pump", "Spraying System", "Brushless spray pump", "Nos", 12, 4},
-        {"DH-SPR-NOZ", "Flat Fan Nozzle", "Spraying System", "Spray nozzle with anti-drip valve", "Nos", 80, 20},
-        {"DH-SPR-FLOW", "Flow Sensor", "Spraying System", "Liquid flow meter", "Nos", 9, 3},
-        {"DH-SPR-HOSE", "Spray Hose 8mm", "Spraying System", "PU hose, per metre", "Mtr", 120, 30},
-        {"DH-SPR-FILT", "Tank Filter", "Spraying System", "Inlet filter mesh", "Nos", 50, 12},
-        {"DH-RC-TX", "Remote Controller", "Ground Control", "Hand-held ground control unit with display", "Nos", 5, 2},
-        {"DH-RC-RX", "Receiver / Air Unit", "Ground Control", "Data link air module", "Nos", 8, 3},
-        {"DH-RC-ANT", "Antenna Set", "Ground Control", "Replacement antenna pair", "Set", 24, 6},
-        {"DH-CAM-FPV", "FPV Camera", "Ground Control", "Front view camera module", "Nos", 9, 3},
-        {"DH-HW-SCRW", "Screw Kit M3/M4", "Hardware", "Stainless fastener assortment", "Kit", 35, 10},
-        {"DH-HW-DAMP", "Vibration Damper Set", "Hardware", "Rubber damper balls", "Set", 40, 10},
-        {"DH-HW-LED", "Navigation LED", "Hardware", "Arm status light", "Nos", 28, 8},
-        {"DH-HW-CABLE", "Signal Cable Harness", "Hardware", "ESC / CAN signal harness", "Nos", 15, 5},
-    };
-    m_db.transaction();
-    for (const Seed &s : kParts) {
-        run(QStringLiteral("INSERT INTO parts(part_no,name,category,description,unit,stock_qty,reorder_level,updated_at) "
-                           "VALUES(?,?,?,?,?,?,?,?)"),
-            {QString::fromLatin1(s.no), QString::fromLatin1(s.name), QString::fromLatin1(s.category),
-             QString::fromLatin1(s.desc), QString::fromLatin1(s.unit), s.stock, s.reorder, nowIso()});
-    }
-    m_db.commit();
-    setSetting(QStringLiteral("seeded"), QStringLiteral("1"));
+    if (setting(QStringLiteral("trackStock")).isEmpty())
+        setSetting(QStringLiteral("trackStock"), QStringLiteral("0"));
+    if (setting(QStringLiteral("showMrpToCustomers")).isEmpty())
+        setSetting(QStringLiteral("showMrpToCustomers"), QStringLiteral("0"));
+    // The parts catalogue is NOT shipped with the program. Load the company price list
+    // with "Parts > Import price list" in the officer login (or --import-parts on the server).
 }
 
 // ---------------------------------------------------------------------------
@@ -450,11 +430,13 @@ void Database::purgeExpiredSessions()
 
 static const QString kPartCols = QStringLiteral(
     "id, part_no AS partNo, name, category, description, unit, stock_qty AS stockQty,"
-    " reorder_level AS reorderLevel, active, (image IS NOT NULL) AS hasImage, updated_at AS updatedAt");
+    " reorder_level AS reorderLevel, active, (image IS NOT NULL) AS hasImage, updated_at AS updatedAt,"
+    " hsn, gst_rate AS gstRate, dealer_price AS dealerPrice, customer_price AS customerPrice, mrp,"
+    " activity, hours, store_location AS storeLocation");
 
 QJsonArray Database::parts(bool includeInactive)
 {
-    return rows(QStringLiteral("SELECT %1 FROM parts %2 ORDER BY category COLLATE NOCASE, name COLLATE NOCASE")
+    return rows(QStringLiteral("SELECT %1 FROM parts %2 ORDER BY id")
                     .arg(kPartCols, includeInactive ? QString() : QStringLiteral("WHERE active=1")));
 }
 
@@ -469,38 +451,78 @@ int Database::partCount()
     return scalar(QStringLiteral("SELECT COUNT(*) FROM parts")).toInt();
 }
 
+// Groups a spare by key words in its description (the price list has no category column).
+QString Database::guessCategory(const QString &description)
+{
+    const QString d = QLatin1Char(' ') + description.toLower() + QLatin1Char(' ');
+    struct Rule { const char *category; const char *words; };
+    static const Rule kRules[] = {
+        {"Propellers", "propeller| prop "},
+        {"Batteries & Charging", "battery|lithium|lipo|charger|mah "},
+        {"Spraying System", "tank|nozzle|pump|festo|spray|spary|flow sensor|drain|level guage|shutoff|pesticide"},
+        {"Fasteners", " ss ahs|screw|lock nut| nut |washer|rivet|spacer|grommet|m6 nut"},
+        {"Tools", "allen key|plier|piller|driver|tool|multimeter|drill|dremel|cutter|gun|knife|socket|sprit level|checker|anemometer|ph meter|tripod"},
+        {"Consumables", "tape|glue|gloves|thinner|paste|wd40|solder|sticker|marker|sand paper|locktite|thread locker|ipa |cable tie|flim|velcro"},
+        {"Radio & Camera", "transmit|receiver|antenna|mk15|t12|rf cable|camera|gimbal|filter (lw|video"},
+        {"Navigation & Sensors", "gps|gnss|emlid|sensor|autopilot|autopiltot|auto pilot|flight controller|terrain|obstacle"},
+        {"Motors & ESC", "motor| esc|servo"},
+        {"Electrical", " awg|connector|xt60|xt 60|xt90|xt 90|as150|cable|wire|pdb|power module|power cube|bec |relay|buck|shrink|plug|sleeve|spiral|copper"},
+        {"Frame & Structure", "plate|arm |arm-|clamp|landing|canopy|frame|holder|carbon|skit|tube|closer|quick release|coupling|damper|cushion|stand"},
+        {"Manuals & Packing", "manual| lb |box|bag|foam|pouch|case"},
+    };
+    for (const Rule &rule : kRules) {
+        const QStringList words = QString::fromLatin1(rule.words).split(QLatin1Char('|'));
+        for (const QString &w : words)
+            if (d.contains(w))
+                return QString::fromLatin1(rule.category);
+    }
+    return QStringLiteral("General");
+}
+
 qint64 Database::savePart(qint64 id, const QJsonObject &d, QString *error)
 {
-    const QString partNo = d.value("partNo").toString().trimmed().left(60);
-    const QString name = d.value("name").toString().trimmed().left(120);
+    const QString partNo = d.value("partNo").toVariant().toString().trimmed().left(60);
+    const QString name = d.value("name").toString().simplified().left(160);
     if (partNo.isEmpty() || name.isEmpty()) {
-        *error = QStringLiteral("Part number and name are required.");
+        *error = QStringLiteral("Part code and description are required.");
         return 0;
     }
     QString category = d.value("category").toString().trimmed().left(60);
     if (category.isEmpty())
-        category = QStringLiteral("General");
+        category = guessCategory(name);
     QString unit = d.value("unit").toString().trimmed().left(20);
     if (unit.isEmpty())
         unit = QStringLiteral("Nos");
-    const QVariantList common{partNo, name, category, d.value("description").toString().trimmed().left(500), unit,
+    auto money = [&](const char *key) { return qMax(0.0, d.value(QLatin1String(key)).toDouble()); };
+    // a null QString would be stored as SQL NULL, the columns are NOT NULL
+    auto text = [&](const char *key, int max) {
+        const QString v = d.value(QLatin1String(key)).toVariant().toString().trimmed().left(max);
+        return v.isNull() ? QStringLiteral("") : v;
+    };
+    const QVariantList common{partNo, name, category, text("description", 500), unit,
                               qMax(0, d.value("stockQty").toInt()), qMax(0, d.value("reorderLevel").toInt()),
-                              d.value("active").toBool(true) ? 1 : 0, nowIso()};
+                              d.value("active").toBool(true) ? 1 : 0, nowIso(),
+                              text("hsn", 20), qBound(0.0, d.value("gstRate").toDouble(), 100.0),
+                              money("dealerPrice"), money("customerPrice"), money("mrp"),
+                              text("activity", 120), qBound(0.0, d.value("hours").toDouble(), 999.0),
+                              text("storeLocation", 40)};
     bool ok = false;
     if (id == 0) {
         QSqlQuery q = run(QStringLiteral("INSERT INTO parts(part_no,name,category,description,unit,stock_qty,reorder_level,"
-                                         "active,updated_at) VALUES(?,?,?,?,?,?,?,?,?)"),
+                                         "active,updated_at,hsn,gst_rate,dealer_price,customer_price,mrp,activity,hours,"
+                                         "store_location) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"),
                           common, &ok);
         id = q.lastInsertId().toLongLong();
     } else {
         QVariantList binds = common;
         binds << id;
         run(QStringLiteral("UPDATE parts SET part_no=?,name=?,category=?,description=?,unit=?,stock_qty=?,"
-                           "reorder_level=?,active=?,updated_at=? WHERE id=?"),
+                           "reorder_level=?,active=?,updated_at=?,hsn=?,gst_rate=?,dealer_price=?,customer_price=?,"
+                           "mrp=?,activity=?,hours=?,store_location=? WHERE id=?"),
             binds, &ok);
     }
     if (!ok) {
-        *error = QStringLiteral("Could not save the part. Is the part number already used?");
+        *error = QStringLiteral("Could not save the part. Is the part code already used?");
         return 0;
     }
     return id;
@@ -526,45 +548,99 @@ bool Database::partImage(qint64 id, QByteArray *data, QString *mime, QString *ca
     return true;
 }
 
-QJsonObject Database::importPartsCsv(const QString &csv)
+// Imports the price list. Works directly with the CSV export of the company sheet
+// ("Material", "Material Description", "HSN", "GST Rate", "MRP ..." columns) and with the
+// simple part_no,name,... layout. Existing parts (same code) are updated, photos are kept.
+QJsonObject Database::importPartsCsv(const QString &csv, bool hideMissing)
 {
     const QList<QStringList> table = parseCsv(csv);
     if (table.size() < 2)
         return {{"error", "The file needs a header row and at least one part row."}};
 
-    // Flexible header matching so an Excel export works without renaming columns.
     QHash<QString, int> col;
     const QStringList header = table.first();
+    auto put = [&](const char *key, int i) { if (!col.contains(key)) col.insert(key, i); };
     for (int i = 0; i < header.size(); ++i) {
         QString h = header.at(i).toLower();
-        h.remove(QLatin1Char(' ')).remove(QLatin1Char('_')).remove(QLatin1Char('.')).remove(QLatin1Char('-'));
-        if (h == "partno" || h == "partnumber" || h == "partcode" || h == "itemcode" || h == "code")
-            col.insert("partNo", i);
-        else if (h == "name" || h == "partname" || h == "itemname" || h == "item")
-            col.insert("name", i);
-        else if (h == "category" || h == "group" || h == "type")
-            col.insert("category", i);
-        else if (h == "description" || h == "details" || h == "remarks")
-            col.insert("description", i);
+        h.remove(QRegularExpression(QStringLiteral("[^a-z0-9]")));
+        if (h == "material" || h == "materialcode" || h == "partno" || h == "partnumber" || h == "partcode" || h == "itemcode" || h == "code")
+            put("partNo", i);
+        else if (h == "materialdescription" || h == "name" || h == "partname" || h == "itemname" || h == "item")
+            put("name", i);
+        else if (h == "description" || h == "details")
+            put(col.contains("name") ? "description" : "name", i);
+        else if (h == "category" || h == "group")
+            put("category", i);
         else if (h == "unit" || h == "uom")
-            col.insert("unit", i);
+            put("unit", i);
         else if (h == "stockqty" || h == "stock" || h == "qty" || h == "quantity" || h == "available")
-            col.insert("stockQty", i);
-        else if (h == "reorderlevel" || h == "reorder" || h == "minstock" || h == "minqty")
-            col.insert("reorderLevel", i);
+            put("stockQty", i);
+        else if (h.startsWith("reorder") || h == "minstock" || h == "minqty")
+            put("reorderLevel", i);
+        else if (h == "hsn" || h == "hsncode" || h == "controlcode")
+            put("hsn", i);
+        else if (h == "gstrate" || h == "gst" || h == "taxpercentage" || h == "tax")
+            put("gstRate", i);
+        else if (h.startsWith("delaerpricedp") || h.startsWith("dealerpricedp") || h == "dealerprice" || h == "dp")
+            put("dealerPrice", i);
+        else if (h.startsWith("customersaleprice") || h == "customerprice")
+            put("customerPrice", i);
+        else if (h.startsWith("mrp"))
+            put("mrp", i);
+        else if (h.startsWith("activity"))
+            put("activity", i);
+        else if (h == "hours" || h == "hour")
+            put("hours", i);
+        else if (h == "slocation" || h == "storelocation" || h == "storagelocation")
+            put("storeLocation", i);
     }
     if (!col.contains("partNo") || !col.contains("name"))
-        return {{"error", "The header row must contain at least the columns 'part_no' and 'name'."}};
+        return {{"error", "The header row must contain the part code ('Material' or 'part_no') and the description ('Material Description' or 'name')."}};
 
-    int created = 0, updated = 0, skipped = 0;
+    auto number = [](QString text) {
+        const bool percent = text.contains(QLatin1Char('%'));
+        text.remove(QRegularExpression(QStringLiteral("[^0-9.\\-]")));
+        double v = text.toDouble();
+        Q_UNUSED(percent)
+        return v;
+    };
+    int created = 0, updated = 0, skipped = 0, hidden = 0;
+    QSet<QString> seen;
     m_db.transaction();
     for (int r = 1; r < table.size(); ++r) {
         const QStringList &row = table.at(r);
-        auto cell = [&](const char *key) { return col.contains(key) ? row.value(col.value(key)) : QString(); };
-        QJsonObject d{{"partNo", cell("partNo")}, {"name", cell("name")}, {"category", cell("category")},
-                      {"description", cell("description")}, {"unit", cell("unit")},
-                      {"stockQty", cell("stockQty").toInt()}, {"reorderLevel", cell("reorderLevel").toInt()}};
-        const qint64 existing = scalar(QStringLiteral("SELECT id FROM parts WHERE part_no=?"), {cell("partNo")}).toLongLong();
+        auto cell = [&](const char *key) { return col.contains(key) ? row.value(col.value(key)).trimmed() : QString(); };
+        QString partNo = cell("partNo");
+        if (partNo.endsWith(QLatin1String(".0"))) // Excel sometimes exports whole numbers as 17250.0
+            partNo.chop(2);
+        if (partNo.isEmpty() || cell("name").isEmpty() || seen.contains(partNo)) {
+            if (!partNo.isEmpty() || !cell("name").isEmpty())
+                ++skipped;
+            continue;
+        }
+        seen.insert(partNo);
+        const qint64 existing = scalar(QStringLiteral("SELECT id FROM parts WHERE part_no=?"), {partNo}).toLongLong();
+        QJsonObject d = existing ? part(existing) : QJsonObject();   // keep values the file does not carry
+        d.insert("partNo", partNo);
+        d.insert("name", cell("name"));
+        d.insert("active", true);
+        for (const char *key : {"category", "description", "unit", "hsn", "activity", "storeLocation"})
+            if (col.contains(key))
+                d.insert(QLatin1String(key), cell(key) == QLatin1String("0") && QLatin1String(key) == QLatin1String("activity") ? QString() : cell(key));
+        for (const char *key : {"dealerPrice", "customerPrice", "mrp", "hours"})
+            if (col.contains(key))
+                d.insert(QLatin1String(key), number(cell(key)));
+        for (const char *key : {"stockQty", "reorderLevel"})
+            if (col.contains(key))
+                d.insert(QLatin1String(key), int(number(cell(key))));
+        if (col.contains("gstRate")) {
+            double rate = number(cell("gstRate"));
+            if (rate > 0 && rate < 1)      // 0.18 -> 18 %
+                rate *= 100;
+            d.insert("gstRate", rate);
+        }
+        if (!existing && !col.contains("category"))
+            d.remove("category");
         QString err;
         if (savePart(existing, d, &err) == 0)
             ++skipped;
@@ -573,8 +649,20 @@ QJsonObject Database::importPartsCsv(const QString &csv)
         else
             ++created;
     }
+    if (hideMissing && !seen.isEmpty()) {
+        // Parts that are no longer in the price list are hidden from customers (never deleted:
+        // old requests still refer to them).
+        QSqlQuery q = run(QStringLiteral("SELECT id, part_no FROM parts WHERE active=1"));
+        QList<qint64> toHide;
+        while (q.next())
+            if (!seen.contains(q.value(1).toString()))
+                toHide << q.value(0).toLongLong();
+        for (qint64 id : toHide)
+            run(QStringLiteral("UPDATE parts SET active=0, updated_at=? WHERE id=?"), {nowIso(), id});
+        hidden = toHide.size();
+    }
     m_db.commit();
-    return {{"created", created}, {"updated", updated}, {"skipped", skipped}};
+    return {{"created", created}, {"updated", updated}, {"skipped", skipped}, {"hidden", hidden}};
 }
 
 // ---------------------------------------------------------------------------
@@ -598,17 +686,21 @@ QJsonObject Database::createRequest(const User &user, const QJsonObject &p, cons
     const QString engineer = p.value("serviceEngineer").toString().trimmed();
     const QString customerType = p.value("customerType").toString().trimmed();
     const QString crm = p.value("crmTicket").toString().trimmed();
-    QString priority = p.value("priority").toString();
-    if (priority != QLatin1String("Urgent") && priority != QLatin1String("High"))
-        priority = QStringLiteral("Normal");
-    const QString location = p.value("deliveryLocation").toString().trimmed();
+    const QString priority = p.value("urgency").toString() == QLatin1String("Urgent") ? QStringLiteral("Urgent")
+                                                                                      : QStringLiteral("Normal");
+    const QString location = p.value("location").toString().trimmed();
+    const QString droneSerial = p.value("droneSerial").toString().trimmed();
     const QString remarks = p.value("remarks").toString().trimmed();
-    if (engineer.isEmpty() || customerType.isEmpty() || crm.isEmpty()) {
-        *error = QStringLiteral("Service engineer, customer type and CRM ticket number are required.");
+    if (crm.isEmpty() || engineer.isEmpty() || droneSerial.isEmpty() || location.isEmpty()) {
+        *error = QStringLiteral("Enter ticket number, engineer name, drone serial no. and location.");
+        return {};
+    }
+    if (customerType.isEmpty()) {
+        *error = QStringLiteral("Choose the customer type.");
         return {};
     }
     if (engineer.size() > 80 || customerType.size() > 80 || crm.size() > 60 || location.size() > 300
-        || remarks.size() > 1000) {
+        || droneSerial.size() > 60 || remarks.size() > 1000) {
         *error = QStringLiteral("One of the fields is too long.");
         return {};
     }
@@ -630,9 +722,9 @@ QJsonObject Database::createRequest(const User &user, const QJsonObject &p, cons
     bool ok = false;
     const QString now = nowIso();
     QSqlQuery ins = run(QStringLiteral("INSERT INTO requests(client_uuid,user_id,request_date,service_engineer,customer_type,"
-                                       "crm_ticket,priority,delivery_location,remarks,status,payload,signature,created_at,"
-                                       "updated_at) VALUES(?,?,?,?,?,?,?,?,?,'PENDING',?,?,?,?)"),
-                        {uuid, user.id, date, engineer, customerType, crm, priority, location, remarks,
+                                       "crm_ticket,priority,delivery_location,drone_serial,remarks,status,payload,signature,"
+                                       "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'PENDING',?,?,?,?)"),
+                        {uuid, user.id, date, engineer, customerType, crm, priority, location, droneSerial, remarks,
                          QString::fromUtf8(payloadJson), signature, now, now},
                         &ok);
     if (!ok) {
@@ -647,15 +739,16 @@ QJsonObject Database::createRequest(const User &user, const QJsonObject &p, cons
         const QJsonObject it = v.toObject();
         const qint64 partId = it.value("partId").toInteger();
         const int qty = it.value("qty").toInt();
-        QSqlQuery pq = run(QStringLiteral("SELECT part_no,name,unit FROM parts WHERE id=? AND active=1"), {partId});
+        QSqlQuery pq = run(QStringLiteral("SELECT part_no,name,unit,mrp FROM parts WHERE id=? AND active=1"), {partId});
         if (!pq.next() || qty < 1 || qty > 9999 || seen.contains(partId)) {
             m_db.rollback();
             *error = QStringLiteral("The selected parts list is not valid. Please refresh and try again.");
             return {};
         }
         seen.insert(partId);
-        run(QStringLiteral("INSERT INTO request_items(request_id,part_id,part_no,part_name,unit,qty) VALUES(?,?,?,?,?,?)"),
-            {id, partId, pq.value(0), pq.value(1), pq.value(2), qty});
+        // the MRP of today is stored with the line, later price changes do not alter old requests
+        run(QStringLiteral("INSERT INTO request_items(request_id,part_id,part_no,part_name,unit,qty,unit_price) VALUES(?,?,?,?,?,?,?)"),
+            {id, partId, pq.value(0), pq.value(1), pq.value(2), qty, pq.value(3)});
     }
     const QString requestNo = QStringLiteral("DI-%1-%2").arg(QDate::currentDate().toString(QStringLiteral("yyMM")))
                                   .arg(id, 5, 10, QLatin1Char('0'));
@@ -674,13 +767,15 @@ QJsonObject Database::createRequest(const User &user, const QJsonObject &p, cons
 
 static const QString kRequestCols = QStringLiteral(
     "r.id, r.request_no AS requestNo, r.request_date AS requestDate, r.service_engineer AS serviceEngineer,"
-    " r.customer_type AS customerType, r.crm_ticket AS crmTicket, r.priority, r.delivery_location AS deliveryLocation,"
+    " r.customer_type AS customerType, r.crm_ticket AS crmTicket, r.priority AS urgency, r.delivery_location AS location,"
+    " r.drone_serial AS droneSerial,"
     " r.remarks, r.status, r.officer_note AS officerNote, r.courier, r.tracking_no AS trackingNo,"
     " r.handled_by AS handledBy, r.created_at AS createdAt, r.updated_at AS updatedAt, r.sent_at AS sentAt,"
     " r.completed_at AS completedAt, u.id AS customerId, u.full_name AS customerName, u.username AS customerUsername,"
     " u.company AS customerCompany,"
     " (SELECT COUNT(*) FROM request_items i WHERE i.request_id=r.id) AS itemCount,"
     " (SELECT COALESCE(SUM(i.qty),0) FROM request_items i WHERE i.request_id=r.id) AS totalQty,"
+    " (SELECT COALESCE(SUM(i.qty*i.unit_price),0) FROM request_items i WHERE i.request_id=r.id) AS totalValue,"
     " (SELECT group_concat(i.part_name, ', ') FROM request_items i WHERE i.request_id=r.id) AS itemSummary");
 
 QJsonObject Database::requests(const User &viewer, const QUrlQuery &f)
@@ -724,9 +819,10 @@ QJsonObject Database::requests(const User &viewer, const QUrlQuery &f)
         where << QStringLiteral("(r.request_no LIKE ? ESCAPE '\\' OR r.crm_ticket LIKE ? ESCAPE '\\'"
                                 " OR r.service_engineer LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\'"
                                 " OR u.company LIKE ? ESCAPE '\\' OR r.delivery_location LIKE ? ESCAPE '\\'"
+                                " OR r.drone_serial LIKE ? ESCAPE '\\'"
                                 " OR EXISTS(SELECT 1 FROM request_items i WHERE i.request_id=r.id AND"
                                 " (i.part_name LIKE ? ESCAPE '\\' OR i.part_no LIKE ? ESCAPE '\\')))");
-        for (int i = 0; i < 8; ++i)
+        for (int i = 0; i < 9; ++i)
             binds << like(v);
     }
     const QString base = QStringLiteral(" FROM requests r JOIN users u ON u.id=r.user_id ")
@@ -757,7 +853,7 @@ QJsonObject Database::requests(const User &viewer, const QUrlQuery &f)
         {"oldest", "r.id ASC"},
         {"date", "r.request_date DESC, r.id DESC"},
         {"customer", "u.full_name COLLATE NOCASE ASC, r.id DESC"},
-        {"priority", "CASE r.priority WHEN 'Urgent' THEN 0 WHEN 'High' THEN 1 ELSE 2 END, r.id DESC"},
+        {"priority", "CASE r.priority WHEN 'Urgent' THEN 0 ELSE 1 END, r.id DESC"},
         {"status", "CASE r.status WHEN 'PENDING' THEN 0 WHEN 'PROCESSING' THEN 1 WHEN 'DISPATCHED' THEN 2"
                    " WHEN 'COMPLETED' THEN 3 ELSE 4 END, r.id DESC"},
     };
@@ -779,7 +875,8 @@ QJsonObject Database::request(qint64 id)
         return {};
     QJsonObject o = r.first().toObject();
     o.insert("items", rows(QStringLiteral("SELECT i.part_id AS partId, i.part_no AS partNo, i.part_name AS partName,"
-                                          " i.unit, i.qty, p.stock_qty AS stockQty, p.updated_at AS partUpdatedAt"
+                                          " i.unit, i.qty, i.unit_price AS unitPrice, p.hsn, p.stock_qty AS stockQty,"
+                                          " p.updated_at AS partUpdatedAt"
                                           " FROM request_items i JOIN parts p ON p.id=i.part_id"
                                           " WHERE i.request_id=? ORDER BY i.id"),
                            {id}));
@@ -814,6 +911,7 @@ QJsonObject Database::changeStatus(qint64 id, const User &officer, const QJsonOb
     m_db.transaction();
     if (leavesStore && scalar(QStringLiteral("SELECT stock_deducted FROM requests WHERE id=?"), {id}).toInt() == 0) {
         // Items physically leave the store exactly once.
+        if (setting(QStringLiteral("trackStock")) == QLatin1String("1"))
         run(QStringLiteral("UPDATE parts SET stock_qty = MAX(0, stock_qty - (SELECT i.qty FROM request_items i "
                            "WHERE i.request_id=? AND i.part_id=parts.id)), updated_at=? "
                            "WHERE id IN (SELECT part_id FROM request_items WHERE request_id=?)"),
@@ -860,8 +958,9 @@ QJsonObject Database::sentItems(const QUrlQuery &f)
     if (const QString v = get("search"); !v.isEmpty()) {
         where << QStringLiteral("(i.part_name LIKE ? ESCAPE '\\' OR i.part_no LIKE ? ESCAPE '\\' OR r.request_no LIKE ? ESCAPE '\\'"
                                 " OR u.full_name LIKE ? ESCAPE '\\' OR u.company LIKE ? ESCAPE '\\'"
-                                " OR r.crm_ticket LIKE ? ESCAPE '\\' OR r.tracking_no LIKE ? ESCAPE '\\')");
-        for (int i = 0; i < 7; ++i)
+                                " OR r.crm_ticket LIKE ? ESCAPE '\\' OR r.tracking_no LIKE ? ESCAPE '\\'"
+                                " OR r.drone_serial LIKE ? ESCAPE '\\')");
+        for (int i = 0; i < 8; ++i)
             binds << like(v);
     }
     const QString base = QStringLiteral(" FROM request_items i JOIN requests r ON r.id=i.request_id"
@@ -870,21 +969,24 @@ QJsonObject Database::sentItems(const QUrlQuery &f)
     QJsonObject out;
     out.insert("rows", rows(QStringLiteral("SELECT r.id AS requestId, r.request_no AS requestNo, r.sent_at AS sentAt,"
                                            " r.status, r.crm_ticket AS crmTicket, r.service_engineer AS serviceEngineer,"
-                                           " r.courier, r.tracking_no AS trackingNo, r.delivery_location AS deliveryLocation,"
+                                           " r.courier, r.tracking_no AS trackingNo, r.delivery_location AS location,"
+                                           " r.drone_serial AS droneSerial, r.priority AS urgency, p.hsn, p.gst_rate AS gstRate,"
+                                           " i.unit_price AS unitPrice, (i.qty*i.unit_price) AS lineValue,"
                                            " u.full_name AS customerName, u.company AS customerCompany,"
                                            " i.part_id AS partId, i.part_no AS partNo, i.part_name AS partName,"
                                            " p.category, i.unit, i.qty, p.updated_at AS partUpdatedAt")
                                 + base + QStringLiteral(" ORDER BY r.sent_at DESC, i.id LIMIT 2000"),
                             binds));
     out.insert("byPart", rows(QStringLiteral("SELECT i.part_id AS partId, i.part_no AS partNo, i.part_name AS partName,"
-                                             " SUM(i.qty) AS qty, COUNT(DISTINCT r.id) AS requests")
+                                             " SUM(i.qty) AS qty, SUM(i.qty*i.unit_price) AS value, COUNT(DISTINCT r.id) AS requests")
                                   + base + QStringLiteral(" GROUP BY i.part_id ORDER BY qty DESC"),
                               binds));
     QSqlQuery t = run(QStringLiteral("SELECT COALESCE(SUM(i.qty),0), COUNT(DISTINCT r.id), COUNT(DISTINCT i.part_id),"
-                                     " COUNT(DISTINCT r.user_id)") + base, binds);
+                                     " COUNT(DISTINCT r.user_id), COALESCE(SUM(i.qty*i.unit_price),0)") + base, binds);
     if (t.next())
         out.insert("totals", QJsonObject{{"qty", t.value(0).toInt()}, {"requests", t.value(1).toInt()},
-                                         {"parts", t.value(2).toInt()}, {"customers", t.value(3).toInt()}});
+                                         {"parts", t.value(2).toInt()}, {"customers", t.value(3).toInt()},
+                                         {"value", t.value(4).toDouble()}});
     return out;
 }
 
@@ -915,6 +1017,14 @@ QJsonObject Database::dashboard()
     k.insert("itemsSentThisMonth",
              scalar(QStringLiteral("SELECT COALESCE(SUM(i.qty),0) FROM request_items i JOIN requests r ON r.id=i.request_id "
                                    "WHERE r.stock_deducted=1 AND substr(r.sent_at,1,10)>=?"), {monthStart}).toInt());
+    k.insert("valueSent", scalar(QStringLiteral("SELECT COALESCE(SUM(i.qty*i.unit_price),0) FROM request_items i JOIN requests r "
+                                                "ON r.id=i.request_id WHERE r.stock_deducted=1")).toDouble());
+    k.insert("valueSentThisMonth",
+             scalar(QStringLiteral("SELECT COALESCE(SUM(i.qty*i.unit_price),0) FROM request_items i JOIN requests r ON r.id=i.request_id "
+                                   "WHERE r.stock_deducted=1 AND substr(r.sent_at,1,10)>=?"), {monthStart}).toDouble());
+    k.insert("valueOpen", scalar(QStringLiteral("SELECT COALESCE(SUM(i.qty*i.unit_price),0) FROM request_items i JOIN requests r "
+                                                "ON r.id=i.request_id WHERE r.status IN ('PENDING','PROCESSING')")).toDouble());
+    k.insert("parts", scalar(QStringLiteral("SELECT COUNT(*) FROM parts WHERE active=1")).toInt());
     k.insert("customers", scalar(QStringLiteral("SELECT COUNT(*) FROM users WHERE role='customer'")).toInt());
     k.insert("urgentOpen", scalar(QStringLiteral("SELECT COUNT(*) FROM requests WHERE priority='Urgent' AND status IN "
                                                  "('PENDING','PROCESSING')")).toInt());
@@ -960,7 +1070,9 @@ QJsonObject Database::dashboard()
         " FROM requests r JOIN users u ON u.id=r.user_id GROUP BY u.id ORDER BY requests DESC LIMIT 8")));
     out.insert("byCustomerType", rows(QStringLiteral(
         "SELECT customer_type AS name, COUNT(*) AS requests FROM requests GROUP BY customer_type ORDER BY requests DESC")));
-    out.insert("lowStock", rows(QStringLiteral(
+    const bool trackStock = setting(QStringLiteral("trackStock")) == QLatin1String("1");
+    out.insert("trackStock", trackStock);
+    out.insert("lowStock", !trackStock ? QJsonArray() : rows(QStringLiteral(
         "SELECT id AS partId, part_no AS partNo, name, stock_qty AS stockQty, reorder_level AS reorderLevel,"
         " updated_at AS partUpdatedAt FROM parts WHERE active=1 AND stock_qty<=reorder_level"
         " ORDER BY (stock_qty*1.0/MAX(reorder_level,1)) LIMIT 12")));

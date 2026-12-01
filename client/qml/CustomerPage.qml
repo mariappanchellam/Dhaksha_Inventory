@@ -12,7 +12,7 @@ Item {
         spacing: 0
         TopBar {
             Layout.fillWidth: true
-            tabs: ["New request", "My requests"]
+            tabs: ["Spares request", "My requests"]
             badges: ({ 1: page.openCount })
             currentIndex: page.tab
             onSelected: (i) => page.tab = i

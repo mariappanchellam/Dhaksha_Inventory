@@ -15,11 +15,14 @@ Item {
             types.text = data.customerTypes.join("\n")
             engineers.text = data.serviceEngineers.join("\n")
             inviteCode = data.officerInviteCode || ""
+            trackStock.checked = data.trackStock
+            showMrp.checked = data.showMrpToCustomers
         })
     }
     function lines(text) { return text.split("\n").map((s) => s.trim()).filter((s) => s !== "") }
     function save(extra) {
-        var body = { customerTypes: lines(types.text), serviceEngineers: lines(engineers.text) }
+        var body = { customerTypes: lines(types.text), serviceEngineers: lines(engineers.text),
+                     trackStock: trackStock.checked, showMrpToCustomers: showMrp.checked }
         if (extra) body.rotateInviteCode = true
         Backend.call("PUT", "/api/meta", body, function (ok, data, error) {
             if (!ok) { Theme.error(error); return }
@@ -65,7 +68,18 @@ Item {
                     }
                 }
             }
-            Button { text: "Save lists"; highlighted: true; onClicked: view.save(false) }
+            Card {
+                Layout.fillWidth: true
+                implicitHeight: opt.implicitHeight + 28
+                ColumnLayout {
+                    id: opt
+                    x: 18; y: 14; width: parent.width - 36; spacing: 0
+                    Text { text: "Options"; color: Theme.text; font.pixelSize: 16; font.bold: true }
+                    CheckBox { id: showMrp; text: "Show the MRP (excl. GST) to customers. Dealer prices are never shown to them." }
+                    CheckBox { id: trackStock; text: "Track stock quantities (reduce stock when a request is dispatched, show low-stock warnings)" }
+                }
+            }
+            Button { text: "Save settings"; highlighted: true; onClicked: view.save(false) }
 
             Card {
                 Layout.fillWidth: true
@@ -81,7 +95,7 @@ Item {
                     RowLayout {
                         spacing: 12
                         Rectangle {
-                            width: codeText.implicitWidth + 28; height: 40; radius: 8; color: "#F1F4F9"
+                            width: codeText.implicitWidth + 28; height: 40; radius: 8; color: "#EFECE3"
                             TextEdit { id: codeText; anchors.centerIn: parent; readOnly: true; selectByMouse: true; text: view.inviteCode; font.pixelSize: 16; font.bold: true; color: Theme.navy }
                         }
                         Button { text: "Generate a new code"; flat: true; onClicked: view.save(true) }

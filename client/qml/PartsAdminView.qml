@@ -3,42 +3,47 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 
-// Officer: maintain the parts catalogue (details, stock, photo, CSV import).
+// Officer: the spares master list (price list import, prices, HSN, photo, stock).
 Item {
     id: view
     property var allParts: []
+    property var categories: []
+    property string category: ""
+    property bool trackStock: false
     ListModel { id: partsModel }
 
     function load() {
         if (!Backend.loggedIn) return
+        Backend.call("GET", "/api/meta", null, function (ok, data) { if (ok) trackStock = data.trackStock })
         Backend.call("GET", "/api/parts?all=1", null, function (ok, data, error) {
             if (!ok) return
             allParts = data.parts
+            var seen = {}, cats = []
+            for (var i = 0; i < allParts.length; i++)
+                if (!seen[allParts[i].category]) { seen[allParts[i].category] = true; cats.push(allParts[i].category) }
+            cats.sort()
+            categories = cats
             applyFilter()
         })
     }
     function applyFilter() {
-        var q = search.text.trim().toLowerCase()
+        var words = search.text.trim().toLowerCase().split(/\s+/).filter(function (w) { return w !== "" })
         var keepY = grid.contentY
         partsModel.clear()
         for (var i = 0; i < allParts.length; i++) {
             var p = allParts[i]
-            if (lowOnly.selected && p.stockQty > p.reorderLevel) continue
-            if (q !== "" && (p.name + " " + p.partNo + " " + p.category).toLowerCase().indexOf(q) < 0) continue
-            partsModel.append({ partId: p.id, partNo: p.partNo, name: p.name, category: p.category, description: p.description,
+            if (category !== "" && p.category !== category) continue
+            if (noPhoto.selected && p.hasImage) continue
+            var hay = (p.partNo + " " + p.name + " " + p.hsn).toLowerCase(), hit = true
+            for (var w = 0; hit && w < words.length; w++) hit = hay.indexOf(words[w]) >= 0
+            if (!hit) continue
+            partsModel.append({ partId: p.id, partNo: String(p.partNo), name: p.name, category: p.category, description: p.description,
                                 unit: p.unit, stockQty: p.stockQty, reorderLevel: p.reorderLevel, active: p.active, hasImage: p.hasImage,
-                                version: p.updatedAt })
+                                version: p.updatedAt, hsn: p.hsn, gstRate: p.gstRate, dealerPrice: p.dealerPrice,
+                                customerPrice: p.customerPrice, mrp: p.mrp, activity: p.activity, hours: p.hours,
+                                storeLocation: p.storeLocation })
         }
         grid.contentY = keepY
-    }
-    function importCsv() {
-        Backend.pickFile("CSV files (*.csv *.txt)", function (name, base64, text) {
-            Backend.call("POST", "/api/parts/import", { csv: text }, function (ok, data, error) {
-                if (!ok) { Theme.error(error); return }
-                Theme.notify("Import finished: " + data.created + " new, " + data.updated + " updated, " + data.skipped + " skipped")
-                view.load()
-            })
-        })
     }
     Component.onCompleted: load()
     onVisibleChanged: if (visible) load()
@@ -51,25 +56,37 @@ Item {
             Layout.fillWidth: true; spacing: 10
             ColumnLayout {
                 spacing: 0
-                Text { text: "Parts catalogue"; color: Theme.text; font.pixelSize: 22; font.bold: true }
+                Text { text: "Spares master list"; color: Theme.text; font.pixelSize: 22; font.bold: true }
                 Text { text: partsModel.count + " of " + view.allParts.length + " parts"; color: Theme.muted; font.pixelSize: 13 }
             }
             Item { Layout.fillWidth: true }
-            Button { text: "Import CSV"; flat: true; onClicked: view.importCsv() }
+            Button { text: "Import price list (CSV)"; flat: true; onClicked: importDialog.open() }
             Button { text: "+  Add part"; highlighted: true; onClicked: editor.edit(null) }
         }
         RowLayout {
             Layout.fillWidth: true; spacing: 10
-            TextField { id: search; Layout.preferredWidth: 300; placeholderText: "Search part name or number"; onTextChanged: view.applyFilter() }
-            Chip { id: lowOnly; text: "Low stock only"; tint: Theme.accent; onClicked: { selected = !selected; view.applyFilter() } }
-            Item { Layout.fillWidth: true }
+            TextField { id: search; Layout.preferredWidth: 300; placeholderText: "Part code, description or HSN"; onTextChanged: view.applyFilter() }
+            Chip { id: noPhoto; text: "Without photo"; tint: Theme.accent; onClicked: { selected = !selected; view.applyFilter() } }
+            ListView {
+                Layout.fillWidth: true
+                implicitHeight: 36
+                orientation: ListView.Horizontal
+                spacing: 6; clip: true
+                model: [""].concat(view.categories)
+                delegate: Chip {
+                    required property string modelData
+                    text: modelData === "" ? "All" : modelData
+                    selected: view.category === modelData
+                    onClicked: { view.category = modelData; view.applyFilter() }
+                }
+            }
         }
         GridView {
             id: grid
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            readonly property int columns: Math.max(1, Math.floor(width / 330))
+            readonly property int columns: Math.max(1, Math.floor(width / 340))
             cellWidth: Math.floor(width / columns)
             cellHeight: 124
             model: partsModel
@@ -85,23 +102,21 @@ Item {
                 Card {
                     anchors.fill: parent; anchors.margins: 6
                     opacity: cell.model.active ? 1 : 0.55
-                    border.color: hover.hovered ? "#B9CBE4" : Theme.line
+                    border.color: hover.hovered ? "#B9CCC0" : Theme.line
                     RowLayout {
                         anchors.fill: parent; anchors.margins: 10; spacing: 12
                         PartImage { Layout.preferredWidth: 118; Layout.fillHeight: true; partId: cell.model.partId; version: cell.model.version }
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2
-                            Text { Layout.fillWidth: true; text: cell.model.name; color: Theme.text; font.pixelSize: 14; font.bold: true; elide: Text.ElideRight }
+                            Text { Layout.fillWidth: true; text: cell.model.name; color: Theme.text; font.pixelSize: 14; font.bold: true; elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap }
                             Text { Layout.fillWidth: true; text: cell.model.partNo + " · " + cell.model.category; color: Theme.muted; font.pixelSize: 11; elide: Text.ElideRight }
                             Item { Layout.fillHeight: true }
+                            Text { Layout.fillWidth: true; elide: Text.ElideRight; color: Theme.muted; font.pixelSize: 11
+                                text: "HSN " + (cell.model.hsn || "—") + " · GST " + cell.model.gstRate + "%"
+                                      + (view.trackStock ? " · stock " + cell.model.stockQty : "") + (cell.model.active ? "" : " · hidden") }
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text {
-                                    text: cell.model.stockQty + " " + cell.model.unit
-                                    color: cell.model.stockQty <= cell.model.reorderLevel ? Theme.bad : Theme.good
-                                    font.pixelSize: 17; font.bold: true
-                                }
-                                Text { Layout.fillWidth: true; text: !cell.model.active ? "hidden from customers" : cell.model.stockQty <= cell.model.reorderLevel ? "low stock" : "in stock"; color: Theme.muted; font.pixelSize: 11 }
+                                Text { Layout.fillWidth: true; text: "MRP " + Theme.money(cell.model.mrp); color: Theme.primary; font.pixelSize: 15; font.bold: true }
                                 Text { text: "Edit"; color: Theme.primary; font.pixelSize: 13; font.bold: true }
                             }
                         }
@@ -110,9 +125,56 @@ Item {
                     TapHandler { onTapped: editor.edit(cell.model) }
                 }
             }
+            Column {
+                anchors.centerIn: parent
+                visible: view.allParts.length === 0
+                spacing: 8
+                Text { anchors.horizontalCenter: parent.horizontalCenter; text: "The master list is empty"; color: Theme.text; font.pixelSize: 18; font.bold: true }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; horizontalAlignment: Text.AlignHCenter; color: Theme.muted; font.pixelSize: 13
+                    text: "Open the price list in Excel, choose File > Save As > CSV,\nthen press “Import price list (CSV)”." }
+            }
         }
     }
 
+    // ---------------------------------------------------------------- import
+    Dialog {
+        id: importDialog
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 24, 520)
+        modal: true
+        title: "Import price list"
+        contentItem: ColumnLayout {
+            spacing: 10
+            Text {
+                Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text; font.pixelSize: 13; lineHeight: 1.25
+                text: "In Excel open the “Spares Price List” sheet and choose File > Save As > CSV (UTF-8).\n\n"
+                      + "Recognised columns: Material, Material Description, HSN, GST Rate, Dealer Price (DP), "
+                      + "Customer Sale Price (Inc. GST), MRP, Activity Reference, hours, S/Location.\n\n"
+                      + "Parts with the same code are updated (photos are kept); new codes are added."
+            }
+            CheckBox { id: hideMissing; text: "Hide parts that are not in this file from customers" }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Button { text: "Cancel"; flat: true; onClicked: importDialog.close() }
+                Button {
+                    text: "Choose CSV file…"; highlighted: true
+                    onClicked: Backend.pickFile("CSV files (*.csv *.txt)", function (name, base64, text) {
+                        Backend.call("POST", "/api/parts/import", { csv: text, hideMissing: hideMissing.checked }, function (ok, data, error) {
+                            if (!ok) { Theme.error(error); return }
+                            Theme.notify("Price list imported: " + data.created + " new, " + data.updated + " updated, " + data.skipped + " skipped"
+                                         + (data.hidden ? ", " + data.hidden + " hidden" : ""))
+                            importDialog.close()
+                            view.load()
+                        })
+                    })
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- editor
     Dialog {
         id: editor
         property var partId: 0
@@ -120,7 +182,8 @@ Item {
         property bool hasImage: false
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: Math.min(parent.width - 24, 560)
+        width: Math.min(parent.width - 24, 620)
+        height: Math.min(parent.height - 24, implicitHeight)
         modal: true
         title: partId ? "Edit part" : "Add part"
 
@@ -128,14 +191,19 @@ Item {
             partId = p ? p.partId : 0
             version = p ? p.version : ""
             hasImage = p ? p.hasImage : false
-            partNo.text = p ? p.partNo : ""; name.text = p ? p.name : ""; category.text = p ? p.category : ""
-            description.text = p ? p.description : ""; unit.text = p ? p.unit : "Nos"
+            partNo.text = p ? p.partNo : ""; name.text = p ? p.name : ""; categoryField.text = p ? p.category : ""
+            unit.text = p ? p.unit : "Nos"; hsn.text = p ? p.hsn : ""; gst.text = p ? p.gstRate : "18"
+            dealer.text = p ? p.dealerPrice.toFixed(2) : "0"; customer.text = p ? p.customerPrice.toFixed(2) : "0"; mrp.text = p ? p.mrp.toFixed(2) : "0"
+            activity.text = p ? p.activity : ""; hours.text = p ? p.hours : "0"; store.text = p ? p.storeLocation : ""
             stock.text = p ? p.stockQty : "0"; reorder.text = p ? p.reorderLevel : "0"
             active.checked = p ? p.active : true
             open()
         }
         function save(thenClose) {
-            var body = { partNo: partNo.text, name: name.text, category: category.text, description: description.text, unit: unit.text,
+            var body = { partNo: partNo.text, name: name.text, category: categoryField.text, unit: unit.text, hsn: hsn.text,
+                         gstRate: parseFloat(gst.text) || 0, dealerPrice: parseFloat(dealer.text) || 0,
+                         customerPrice: parseFloat(customer.text) || 0, mrp: parseFloat(mrp.text) || 0,
+                         activity: activity.text, hours: parseFloat(hours.text) || 0, storeLocation: store.text,
                          stockQty: parseInt(stock.text) || 0, reorderLevel: parseInt(reorder.text) || 0, active: active.checked }
             Backend.call(partId ? "PUT" : "POST", partId ? "/api/parts/" + partId : "/api/parts", body, function (ok, data, error) {
                 if (!ok) { Theme.error(error); return }
@@ -155,48 +223,71 @@ Item {
             })
         }
 
-        contentItem: ColumnLayout {
-            spacing: 12
-            RowLayout {
-                Layout.fillWidth: true; spacing: 14
-                PartImage { Layout.preferredWidth: 176; Layout.preferredHeight: 132; partId: editor.partId; version: editor.version
-                    Text { anchors.centerIn: parent; visible: !editor.partId; text: "Save first,\nthen add a photo"; horizontalAlignment: Text.AlignHCenter; color: Theme.muted; font.pixelSize: 12 } }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Button { text: editor.hasImage ? "Replace photo" : "Upload photo"; enabled: editor.partId; onClicked: editor.uploadImage() }
-                    Button {
-                        text: "Remove photo"; flat: true; visible: editor.hasImage
-                        onClicked: Backend.call("DELETE", "/api/parts/" + editor.partId + "/image", null, function (ok, data, error) {
-                            if (!ok) { Theme.error(error); return }
-                            editor.version = data.part.updatedAt; editor.hasImage = false; view.load()
-                        })
+        contentItem: Flickable {
+            id: editFlick
+            implicitHeight: form.implicitHeight
+            contentHeight: form.implicitHeight
+            clip: true
+            ScrollBar.vertical: ScrollBar {}
+            ColumnLayout {
+                id: form
+                width: editFlick.width
+                spacing: 10
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 14
+                    PartImage { Layout.preferredWidth: 176; Layout.preferredHeight: 132; partId: editor.partId; version: editor.version
+                        Text { anchors.centerIn: parent; visible: !editor.partId; text: "Save first,\nthen add a photo"; horizontalAlignment: Text.AlignHCenter; color: Theme.muted; font.pixelSize: 12 } }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Button { text: editor.hasImage ? "Replace photo" : "Upload photo"; enabled: editor.partId; onClicked: editor.uploadImage() }
+                        Button {
+                            text: "Remove photo"; flat: true; visible: editor.hasImage
+                            onClicked: Backend.call("DELETE", "/api/parts/" + editor.partId + "/image", null, function (ok, data, error) {
+                                if (!ok) { Theme.error(error); return }
+                                editor.version = data.part.updatedAt; editor.hasImage = false; view.load()
+                            })
+                        }
+                        Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 11
+                            text: "PNG or JPG up to about 5 MB. Without a photo an illustration is shown." }
                     }
-                    Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 11
-                        text: "PNG or JPG up to about 5 MB. Without a photo an illustration is generated automatically." }
                 }
-            }
-            RowLayout {
-                Layout.fillWidth: true; spacing: 10
-                TextField { id: partNo; Layout.preferredWidth: 190; placeholderText: "Part number"; maximumLength: 60 }
-                TextField { id: name; Layout.fillWidth: true; placeholderText: "Part name"; maximumLength: 120 }
-            }
-            RowLayout {
-                Layout.fillWidth: true; spacing: 10
-                TextField { id: category; Layout.fillWidth: true; placeholderText: "Category"; maximumLength: 60 }
-                TextField { id: unit; Layout.preferredWidth: 110; placeholderText: "Unit"; maximumLength: 20 }
-            }
-            TextField { id: description; Layout.fillWidth: true; placeholderText: "Description"; maximumLength: 500 }
-            RowLayout {
-                Layout.fillWidth: true; spacing: 10
-                TextField { id: stock; Layout.fillWidth: true; placeholderText: "Stock quantity"; validator: IntValidator { bottom: 0; top: 999999 } }
-                TextField { id: reorder; Layout.fillWidth: true; placeholderText: "Re-order level"; validator: IntValidator { bottom: 0; top: 999999 } }
-            }
-            CheckBox { id: active; text: "Visible to customers" }
-            RowLayout {
-                Layout.fillWidth: true
-                Item { Layout.fillWidth: true }
-                Button { text: "Cancel"; flat: true; onClicked: editor.close() }
-                Button { text: editor.partId ? "Save" : "Save and add photo"; highlighted: true; onClicked: editor.save(editor.partId !== 0) }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    TextField { id: partNo; Layout.preferredWidth: 150; placeholderText: "Part code (Material)"; maximumLength: 60 }
+                    TextField { id: name; Layout.fillWidth: true; placeholderText: "Material description"; maximumLength: 160 }
+                }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    TextField { id: categoryField; Layout.fillWidth: true; placeholderText: "Category (empty = automatic)"; maximumLength: 60 }
+                    TextField { id: hsn; Layout.preferredWidth: 130; placeholderText: "HSN"; maximumLength: 20 }
+                    TextField { id: gst; Layout.preferredWidth: 90; placeholderText: "GST %"; validator: DoubleValidator { bottom: 0; top: 100 } }
+                    TextField { id: unit; Layout.preferredWidth: 80; placeholderText: "Unit"; maximumLength: 20 }
+                }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    TextField { id: dealer; Layout.fillWidth: true; placeholderText: "Dealer price (DP)"; validator: DoubleValidator { bottom: 0 } }
+                    TextField { id: customer; Layout.fillWidth: true; placeholderText: "Customer price incl. GST"; validator: DoubleValidator { bottom: 0 } }
+                    TextField { id: mrp; Layout.fillWidth: true; placeholderText: "MRP excl. GST"; validator: DoubleValidator { bottom: 0 } }
+                }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    TextField { id: activity; Layout.fillWidth: true; placeholderText: "Activity reference"; maximumLength: 120 }
+                    TextField { id: hours; Layout.preferredWidth: 90; placeholderText: "Hours"; validator: DoubleValidator { bottom: 0; top: 999 } }
+                    TextField { id: store; Layout.preferredWidth: 130; placeholderText: "S/Location"; maximumLength: 40 }
+                }
+                RowLayout {
+                    visible: view.trackStock
+                    Layout.fillWidth: true; spacing: 10
+                    TextField { id: stock; Layout.fillWidth: true; placeholderText: "Stock quantity"; validator: IntValidator { bottom: 0; top: 999999 } }
+                    TextField { id: reorder; Layout.fillWidth: true; placeholderText: "Re-order level"; validator: IntValidator { bottom: 0; top: 999999 } }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    CheckBox { id: active; text: "Visible to customers" }
+                    Item { Layout.fillWidth: true }
+                    Button { text: "Cancel"; flat: true; onClicked: editor.close() }
+                    Button { text: editor.partId ? "Save" : "Save and add photo"; highlighted: true; onClicked: editor.save(editor.partId !== 0) }
+                }
             }
         }
     }

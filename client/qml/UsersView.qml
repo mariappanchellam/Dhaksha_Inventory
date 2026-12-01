@@ -61,7 +61,7 @@ Item {
                             Text { text: row.modelData.fullName; color: Theme.text; font.pixelSize: 15; font.bold: true }
                             Rectangle {
                                 width: roleText.implicitWidth + 14; height: 20; radius: 10
-                                color: row.modelData.role === "officer" ? "#E3E9F3" : "#E6F0FD"
+                                color: row.modelData.role === "officer" ? "#E7F0EB" : "#E7F0EB"
                                 Text { id: roleText; anchors.centerIn: parent; text: row.modelData.role === "officer" ? "Inventory officer" : "Customer"; color: Theme.navy; font.pixelSize: 10; font.bold: true }
                             }
                             Rectangle {

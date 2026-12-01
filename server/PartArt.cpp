@@ -48,7 +48,20 @@ QString glyphFor(const QString &category)
         return QStringLiteral(
             "<path d='M0-56C26-22 40-4 40 16A40 40 0 0 1-40 16C-40-4-26-22 0-56Z'/>"
             "<path d='M-18 18A20 20 0 0 0 0 38'/>");
-    if (c.contains("ground") || c.contains("remote") || c.contains("control"))
+    if (c.contains("fasten"))
+        return QStringLiteral(
+            "<path d='M-22-58H22L34-40H-34Z'/><path d='M-14-40V50L0 62L14 50V-40'/>"
+            "<path d='M-14-18L14-8M-14 4L14 14M-14 26L14 36'/>");
+    if (c.contains("tool"))
+        return QStringLiteral(
+            "<path d='M34-58A30 30 0 0 0 4-18L-52 38A14 14 0 0 0-32 58L24 2A30 30 0 0 0 62-30L42-10L22-18L14-38Z'/>");
+    if (c.contains("consum"))
+        return QStringLiteral(
+            "<circle r='50'/><circle r='20'/><path d='M50 0H74V40H30'/>");
+    if (c.contains("manual") || c.contains("pack"))
+        return QStringLiteral(
+            "<path d='M-46-56H30L46-40V56H-46Z'/><path d='M-26-22H26M-26 2H26M-26 26H8'/>");
+    if (c.contains("radio") || c.contains("ground") || c.contains("remote") || c.contains("control"))
         return QStringLiteral(
             "<rect x='-60' y='-30' width='120' height='66' rx='16'/><circle cx='-30' cy='4' r='13'/><circle cx='30' cy='4' r='13'/>"
             "<path d='M-34-30L-46-58M34-30L46-58'/>");

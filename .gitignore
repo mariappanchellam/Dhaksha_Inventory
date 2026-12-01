@@ -4,3 +4,4 @@ build/
 *.db-shm
 CMakeLists.txt.user
 .qtcreator/
+private/

@@ -2,7 +2,9 @@
 
 #include <QDate>
 #include <QFileDialog>
+#include <QClipboard>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
@@ -266,4 +268,19 @@ void Backend::saveTextFile(const QString &fileName, const QString &text)
 {
     // UTF-8 BOM so Excel opens the CSV with the right encoding.
     QFileDialog::saveFileContent(QByteArray("\xEF\xBB\xBF") + text.toUtf8(), fileName);
+}
+
+void Backend::copyText(const QString &text)
+{
+    QGuiApplication::clipboard()->setText(text);
+}
+
+void Backend::remember(const QString &key, const QString &value)
+{
+    QSettings().setValue(QStringLiteral("memo/") + key, value);
+}
+
+QString Backend::recall(const QString &key) const
+{
+    return QSettings().value(QStringLiteral("memo/") + key).toString();
 }

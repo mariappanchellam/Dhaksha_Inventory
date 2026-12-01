@@ -82,7 +82,7 @@ ApplicationWindow {
     Rectangle {
         anchors.fill: parent
         z: 900
-        color: "#990D2440"
+        color: "#99152A22"
         visible: opacity > 0
         opacity: Backend.busy ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 180 } }

@@ -31,7 +31,7 @@ ColumnLayout {
                 Text { text: bar.modelData.value; color: Theme.text; font.pixelSize: 13; font.bold: true }
             }
             Rectangle {
-                y: 24; width: parent.width; height: 8; radius: 4; color: "#EDF1F7"
+                y: 24; width: parent.width; height: 8; radius: 4; color: "#ECE8DD"
                 Rectangle {
                     height: parent.height; radius: 4; color: root.tint
                     opacity: 1 - bar.index * 0.07

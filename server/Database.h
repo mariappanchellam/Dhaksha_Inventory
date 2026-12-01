@@ -58,7 +58,8 @@ public:
     qint64 savePart(qint64 id, const QJsonObject &data, QString *error); // id 0 = create
     bool setPartImage(qint64 id, const QByteArray &data, const QString &mime);
     bool partImage(qint64 id, QByteArray *data, QString *mime, QString *category, QString *partNo);
-    QJsonObject importPartsCsv(const QString &csv);
+    QJsonObject importPartsCsv(const QString &csv, bool hideMissing);
+    static QString guessCategory(const QString &description);
     int partCount();
 
     // --- requests --------------------------------------------------------

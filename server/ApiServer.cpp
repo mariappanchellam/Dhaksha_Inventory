@@ -372,7 +372,9 @@ void ApiServer::registerRoutes()
         return guarded(r, false, [&](const User &u) {
             QJsonObject meta{{"customerTypes", m_db->listSetting("customerTypes")},
                              {"serviceEngineers", m_db->listSetting("serviceEngineers")},
-                             {"priorities", QJsonArray{"Normal", "High", "Urgent"}}};
+                             {"urgencies", QJsonArray{"Normal", "Urgent"}},
+                             {"trackStock", m_db->setting("trackStock") == QLatin1String("1")},
+                             {"showMrpToCustomers", m_db->setting("showMrpToCustomers") == QLatin1String("1")}};
             if (u.isOfficer())
                 meta.insert("officerInviteCode", m_db->setting("officerInviteCode"));
             return json(meta);
@@ -387,6 +389,10 @@ void ApiServer::registerRoutes()
                 m_db->setListSetting("customerTypes", body.value("customerTypes").toArray());
             if (body.contains("serviceEngineers"))
                 m_db->setListSetting("serviceEngineers", body.value("serviceEngineers").toArray());
+            if (body.contains("trackStock"))
+                m_db->setSetting("trackStock", body.value("trackStock").toBool() ? "1" : "0");
+            if (body.contains("showMrpToCustomers"))
+                m_db->setSetting("showMrpToCustomers", body.value("showMrpToCustomers").toBool() ? "1" : "0");
             if (body.value("rotateInviteCode").toBool())
                 m_db->setSetting("officerInviteCode", QString::fromLatin1(dcrypto::randomBytes(9).toBase64(QByteArray::Base64UrlEncoding)));
             return json({{"ok", true}});
@@ -396,7 +402,20 @@ void ApiServer::registerRoutes()
     // --- parts -------------------------------------------------------------
     m_http.route("/api/parts", Method::Get, [this](const QHttpServerRequest &r) {
         return guarded(r, false, [&](const User &u) {
-            return json({{"parts", m_db->parts(u.isOfficer() && r.query().queryItemValue("all") == QLatin1String("1"))}});
+            QJsonArray parts = m_db->parts(u.isOfficer() && r.query().queryItemValue("all") == QLatin1String("1"));
+            if (!u.isOfficer()) {
+                // Dealer prices and margins never leave the server for a customer login.
+                const bool showMrp = m_db->setting("showMrpToCustomers") == QLatin1String("1");
+                for (qsizetype i = 0; i < parts.size(); ++i) {
+                    QJsonObject p = parts.at(i).toObject();
+                    for (const char *key : {"dealerPrice", "customerPrice", "reorderLevel", "storeLocation"})
+                        p.remove(QLatin1String(key));
+                    if (!showMrp)
+                        p.remove("mrp");
+                    parts.replace(i, p);
+                }
+            }
+            return json({{"parts", parts}});
         });
     });
     m_http.route("/api/parts", Method::Post, [this](const QHttpServerRequest &r) {
@@ -414,7 +433,7 @@ void ApiServer::registerRoutes()
             QJsonObject body;
             if (!parseBody(r, &body))
                 return fail(Status::BadRequest, QStringLiteral("Invalid request."));
-            const QJsonObject result = m_db->importPartsCsv(body.value("csv").toString());
+            const QJsonObject result = m_db->importPartsCsv(body.value("csv").toString(), body.value("hideMissing").toBool());
             return result.contains("error") ? fail(Status::BadRequest, result.value("error").toString()) : json(result);
         });
     });
@@ -461,7 +480,19 @@ void ApiServer::registerRoutes()
         return guarded(r, false, [&](const User &u) { return handleSubmit(r, u); });
     });
     m_http.route("/api/requests", Method::Get, [this](const QHttpServerRequest &r) {
-        return guarded(r, false, [&](const User &u) { return json(m_db->requests(u, r.query())); });
+        return guarded(r, false, [&](const User &u) {
+            QJsonObject result = m_db->requests(u, r.query());
+            if (!u.isOfficer() && m_db->setting("showMrpToCustomers") != QLatin1String("1")) {
+                QJsonArray list = result.value("rows").toArray();
+                for (qsizetype i = 0; i < list.size(); ++i) {
+                    QJsonObject row = list.at(i).toObject();
+                    row.remove("totalValue");
+                    list.replace(i, row);
+                }
+                result.insert("rows", list);
+            }
+            return json(result);
+        });
     });
     m_http.route("/api/requests/<arg>", Method::Get, [this](qint64 id, const QHttpServerRequest &r) {
         return guarded(r, false, [&](const User &u) {
@@ -478,6 +509,17 @@ void ApiServer::registerRoutes()
             req.insert("keyFingerprint",
                        dcrypto::fingerprint(QByteArray::fromHex(req.value("publicKeyHex").toString().toLatin1())));
             req.remove("publicKeyHex");
+            if (!u.isOfficer() && m_db->setting("showMrpToCustomers") != QLatin1String("1")) {
+                req.remove("totalValue");
+                QJsonArray items = req.value("items").toArray();
+                for (qsizetype i = 0; i < items.size(); ++i) {
+                    QJsonObject it = items.at(i).toObject();
+                    it.remove("unitPrice");
+                    it.remove("stockQty");
+                    items.replace(i, it);
+                }
+                req.insert("items", items);
+            }
             return json({{"request", req}});
         });
     });

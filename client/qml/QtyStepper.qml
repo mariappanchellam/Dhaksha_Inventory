@@ -10,7 +10,7 @@ Rectangle {
     signal changed(int value)
     implicitWidth: 112; implicitHeight: 36
     radius: 18
-    color: "#EAF1FB"
+    color: "#E7F0EB"
     Row {
         anchors.fill: parent
         RoundButton {

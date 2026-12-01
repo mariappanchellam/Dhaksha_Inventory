@@ -77,7 +77,8 @@ Item {
         for (var j = 0; j < rows.length; j++) {
             var r = rows[j]
             var row = { requestId: r.id, requestNo: r.requestNo, requestDate: r.requestDate, serviceEngineer: r.serviceEngineer,
-                        customerType: r.customerType, crmTicket: r.crmTicket, priority: r.priority, status: r.status,
+                        customerType: r.customerType, crmTicket: r.crmTicket, priority: r.urgency, status: r.status,
+                        droneSerial: r.droneSerial || "", location: r.location || "", totalValue: r.totalValue !== undefined ? r.totalValue : -1,
                         customerName: r.customerName, customerCompany: r.customerCompany, itemCount: r.itemCount,
                         totalQty: r.totalQty, itemSummary: r.itemSummary || "", createdAt: r.createdAt,
                         trackingNo: r.trackingNo || "" }
@@ -128,7 +129,7 @@ Item {
         Flow {
             Layout.fillWidth: true
             spacing: 10
-            TextField { id: search; width: 250; placeholderText: view.officer ? "Search no., CRM, customer, part" : "Search no., CRM ticket, part"; onTextChanged: debounce.restart() }
+            TextField { id: search; width: 250; placeholderText: view.officer ? "Search ticket, drone serial, customer, part" : "Search ticket, drone serial, part"; onTextChanged: debounce.restart() }
             ComboBox {
                 id: customerBox
                 visible: view.officer
@@ -138,12 +139,12 @@ Item {
             }
             ComboBox { id: typeBox; width: 210; model: view.customerTypes; onActivated: view.reload() }
             TextField { id: engineer; width: 190; placeholderText: "Service engineer"; onTextChanged: debounce.restart() }
-            ComboBox { id: priorityBox; width: 160; model: ["All priorities", "Normal", "High", "Urgent"]; onActivated: view.reload() }
+            ComboBox { id: priorityBox; width: 160; model: ["All urgencies", "Normal", "Urgent"]; onActivated: view.reload() }
             DateField { id: fromDate; width: 160; label: "From date"; clearable: true; onValueChanged: debounce.restart() }
             DateField { id: toDate; width: 160; label: "To date"; clearable: true; onValueChanged: debounce.restart() }
             ComboBox {
                 id: sortBox; width: 200
-                model: ["Newest first", "Oldest first", "By request date", "By priority", "By status"].concat(view.officer ? ["By customer"] : [])
+                model: ["Newest first", "Oldest first", "By request date", "Urgent first", "By status"].concat(view.officer ? ["By customer"] : [])
                 onActivated: view.reload()
             }
         }
@@ -179,7 +180,7 @@ Item {
                 required property var model
                 width: list.width - 12
                 height: 108
-                border.color: rowHover.hovered ? "#B9CBE4" : Theme.line
+                border.color: rowHover.hovered ? "#B9CCC0" : Theme.line
                 scale: rowTap.pressed ? 0.992 : 1
                 Behavior on scale { NumberAnimation { duration: 120 } }
 
@@ -206,14 +207,15 @@ Item {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: "CRM " + rowCard.model.crmTicket + "   ·   " + rowCard.model.customerType + "   ·   Engineer: " + rowCard.model.serviceEngineer
+                        text: "Ticket " + rowCard.model.crmTicket + "   ·   Drone " + rowCard.model.droneSerial + "   ·   " + rowCard.model.location
+                              + "   ·   Engineer: " + rowCard.model.serviceEngineer + "   ·   " + rowCard.model.customerType
                               + "   ·   " + Theme.fmtDate(rowCard.model.requestDate)
                         color: Theme.muted; font.pixelSize: 13; elide: Text.ElideRight
                     }
                     RowLayout {
                         Layout.fillWidth: true; spacing: 10
                         Text { Layout.fillWidth: true; text: rowCard.model.itemSummary; color: Theme.text; font.pixelSize: 13; elide: Text.ElideRight }
-                        Text { text: rowCard.model.itemCount + " parts · qty " + rowCard.model.totalQty; color: Theme.text; font.pixelSize: 12; font.bold: true }
+                        Text { text: rowCard.model.itemCount + " parts · qty " + rowCard.model.totalQty + (rowCard.model.totalValue >= 0 ? " · " + Theme.money(rowCard.model.totalValue) : ""); color: Theme.text; font.pixelSize: 12; font.bold: true }
                         Text { text: Theme.fmtDateTime(rowCard.model.createdAt); color: Theme.muted; font.pixelSize: 12 }
                     }
                 }
@@ -227,7 +229,7 @@ Item {
                 spacing: 6
                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: view.filtered || view.status !== "" ? "No requests match these filters" : "No requests yet"; color: Theme.text; font.pixelSize: 17; font.bold: true }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; color: Theme.muted; font.pixelSize: 13
-                    text: view.officer ? "New customer requests appear here automatically." : "Create one from the “New request” tab." }
+                    text: view.officer ? "New customer requests appear here automatically." : "Create one from the “Spares request” tab." }
             }
         }
     }

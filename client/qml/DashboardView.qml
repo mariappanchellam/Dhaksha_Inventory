@@ -91,7 +91,13 @@ Item {
                 StatCard { Layout.fillWidth: true; title: "Average turnaround"; tint: Theme.primary; decimals: 1; suffix: " h"
                     value: view.d ? view.d.kpi.avgTurnaroundHours : 0; hint: "submitted → completed" }
                 StatCard { Layout.fillWidth: true; title: "New requests today"; tint: Theme.accent
-                    value: view.d ? view.d.kpi.newToday : 0; hint: view.d ? view.d.kpi.customers + " registered customers" : "" }
+                    value: view.d ? view.d.kpi.newToday : 0; hint: view.d ? view.d.kpi.customers + " customers · " + view.d.kpi.parts + " spares in the list" : "" }
+                StatCard { Layout.fillWidth: true; title: "MRP value sent (₹)"; tint: "#7A4CD0"; clickable: true
+                    value: view.d ? view.d.kpi.valueSent : 0; hint: view.d ? Theme.money(view.d.kpi.valueSentThisMonth) + " this month" : ""
+                    onClicked: view.openTab(2) }
+                StatCard { Layout.fillWidth: true; title: "MRP value waiting (₹)"; tint: Theme.statusColor("PENDING"); clickable: true
+                    value: view.d ? view.d.kpi.valueOpen : 0; hint: "pending + processing requests"
+                    onClicked: view.openRequests({ status: "PENDING" }) }
             }
 
             GridLayout {
@@ -243,6 +249,7 @@ Item {
                 columns: view.width >= 1000 ? 2 : 1
                 columnSpacing: 14; rowSpacing: 14
                 Card {
+                    visible: view.d && view.d.trackStock
                     Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
                     implicitHeight: c4.implicitHeight + 36
                     ColumnLayout { id: c4; x: 18; y: 18; width: parent.width - 36; spacing: 8

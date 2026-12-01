@@ -31,7 +31,7 @@ Rectangle {
             Text {
                 anchors.right: parent.right
                 text: (Backend.isOfficer ? "Inventory Officer" : (Backend.user.company || "Customer")) + "  ·  key " + Backend.keyFingerprint
-                color: "#9FB4CF"; font.pixelSize: 11
+                color: "#A9C2B5"; font.pixelSize: 11
             }
         }
         Button {
@@ -73,7 +73,7 @@ Rectangle {
                 spacing: 8
                 Text {
                     text: tab.modelData
-                    color: tab.current ? "white" : "#B4C5DB"
+                    color: tab.current ? "white" : "#BFD3C8"
                     font.pixelSize: 14; font.weight: tab.current ? Font.Bold : Font.Medium
                     anchors.verticalCenter: parent.verticalCenter
                 }

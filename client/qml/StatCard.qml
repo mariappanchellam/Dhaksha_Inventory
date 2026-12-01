@@ -30,8 +30,8 @@ Card {
         spacing: 2
         Text { text: root.title; color: Theme.muted; font.pixelSize: 13; font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
         Text {
-            text: root.shown.toFixed(root.decimals) + root.suffix
-            color: Theme.text; font.pixelSize: 32; font.bold: true
+            text: Number(root.shown.toFixed(root.decimals)).toLocaleString(Qt.locale("en_IN"), "f", root.decimals) + root.suffix
+            color: Theme.text; font.pixelSize: root.shown >= 1000000 ? 24 : 32; font.bold: true
         }
         Text { text: root.hint; color: root.tint; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
         Item { Layout.fillHeight: true }
