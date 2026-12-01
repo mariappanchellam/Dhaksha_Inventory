@@ -30,6 +30,22 @@ Web based spare-part request system written entirely in **Qt 6 / C++ / QML**.
 | `docs/` | Explanation of the public/private key method |
 | `samples/` | Example CSV for importing your parts list |
 
+## Download ready-made builds
+
+Every push to `main` is built automatically (Windows first, then the web
+site, Linux and Android) and published on the
+[Releases page](https://github.com/mariappanchellam/Dhaksha_Inventory/releases/tag/latest):
+
+| File | Use |
+|------|-----|
+| `DhakshaInventory-windows-x64.zip` | Unzip, double-click `start_server.bat`, open `http://localhost:8080` |
+| `DhakshaInventory-linux-x64.tar.gz` | Extract, run `./start_server.sh` |
+| `DhakshaInventory-android-arm64.apk` | Optional phone app; type the server address on its sign-in screen |
+
+Customers need none of these: they only open the server's web address in a
+browser. The Android APK is signed with a new throw-away key on every build,
+so uninstall the old version before installing a newer one.
+
 ## Build
 
 Requirements: Qt **6.8 or newer** (developed with 6.11.1) with the *Qt HTTP

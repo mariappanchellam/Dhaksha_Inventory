@@ -5,6 +5,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: build-main
+  cancel-in-progress: true
+
 env:
   QT_VERSION: 6.11.1
   # The Qt download tool (aqtinstall 3.3) cannot fetch the Windows 6.11 kits yet, so Windows uses 6.10.
