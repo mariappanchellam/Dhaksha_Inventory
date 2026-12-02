@@ -26,7 +26,7 @@ using Method = QHttpServerRequest::Method;
 namespace {
 constexpr int kSessionTtlSeconds = 12 * 60 * 60;
 constexpr int kChallengeTtlSeconds = 90;
-constexpr int kMaxBodyBytes = 8 * 1024 * 1024;
+constexpr int kMaxBodyBytes = 16 * 1024 * 1024;
 constexpr int kAuthAttemptsPerMinute = 30;
 
 QByteArray mimeFor(const QString &path)
@@ -433,7 +433,10 @@ void ApiServer::registerRoutes()
             QJsonObject body;
             if (!parseBody(r, &body))
                 return fail(Status::BadRequest, QStringLiteral("Invalid request."));
-            const QJsonObject result = m_db->importPartsCsv(body.value("csv").toString(), body.value("hideMissing").toBool());
+            const bool hideMissing = body.value("hideMissing").toBool();
+            const QJsonObject result = body.contains("xlsx")
+                ? m_db->importPartsXlsx(QByteArray::fromBase64(body.value("xlsx").toString().toLatin1()), hideMissing)
+                : m_db->importPartsCsv(body.value("csv").toString(), hideMissing);
             return result.contains("error") ? fail(Status::BadRequest, result.value("error").toString()) : json(result);
         });
     });

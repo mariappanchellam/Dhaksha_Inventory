@@ -1,5 +1,7 @@
 #include "Database.h"
 
+#include "XlsxReader.h"
+
 #include <QDate>
 #include <QDateTime>
 #include <QJsonDocument>
@@ -553,7 +555,48 @@ bool Database::partImage(qint64 id, QByteArray *data, QString *mime, QString *ca
 // simple part_no,name,... layout. Existing parts (same code) are updated, photos are kept.
 QJsonObject Database::importPartsCsv(const QString &csv, bool hideMissing)
 {
-    const QList<QStringList> table = parseCsv(csv);
+    return importPartsTable(parseCsv(csv), hideMissing);
+}
+
+static QString normalizedHeader(const QString &text)
+{
+    QString h = text.toLower();
+    h.remove(QRegularExpression(QStringLiteral("[^a-z0-9]")));
+    return h;
+}
+
+bool Database::hasPartColumns(const QStringList &header)
+{
+    bool code = false, name = false;
+    for (const QString &cell : header) {
+        const QString h = normalizedHeader(cell);
+        code = code || h == "material" || h == "materialcode" || h == "partno" || h == "partnumber" || h == "partcode" || h == "itemcode" || h == "code";
+        name = name || h == "materialdescription" || h == "name" || h == "partname" || h == "itemname" || h == "item" || h == "description";
+    }
+    return code && name;
+}
+
+QJsonObject Database::importPartsXlsx(const QByteArray &fileContent, bool hideMissing)
+{
+    QString error;
+    const QList<XlsxSheet> sheets = readXlsx(fileContent, &error);
+    if (sheets.isEmpty())
+        return {{"error", error}};
+    for (const XlsxSheet &sheet : sheets) {
+        // the heading row is not always the very first row
+        for (int r = 0; r < qMin(10, int(sheet.rows.size())); ++r) {
+            if (hasPartColumns(sheet.rows.at(r))) {
+                QJsonObject result = importPartsTable(sheet.rows.mid(r), hideMissing);
+                result.insert("sheet", sheet.name.trimmed());
+                return result;
+            }
+        }
+    }
+    return {{"error", "No sheet with a part code column ('Material') and a description column ('Material Description') was found in this Excel file."}};
+}
+
+QJsonObject Database::importPartsTable(const QList<QStringList> &table, bool hideMissing)
+{
     if (table.size() < 2)
         return {{"error", "The file needs a header row and at least one part row."}};
 
@@ -561,8 +604,7 @@ QJsonObject Database::importPartsCsv(const QString &csv, bool hideMissing)
     const QStringList header = table.first();
     auto put = [&](const char *key, int i) { if (!col.contains(key)) col.insert(key, i); };
     for (int i = 0; i < header.size(); ++i) {
-        QString h = header.at(i).toLower();
-        h.remove(QRegularExpression(QStringLiteral("[^a-z0-9]")));
+        const QString h = normalizedHeader(header.at(i));
         if (h == "material" || h == "materialcode" || h == "partno" || h == "partnumber" || h == "partcode" || h == "itemcode" || h == "code")
             put("partNo", i);
         else if (h == "materialdescription" || h == "name" || h == "partname" || h == "itemname" || h == "item")

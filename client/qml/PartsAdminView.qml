@@ -45,6 +45,28 @@ Item {
         }
         grid.contentY = keepY
     }
+    // Lets the officer choose the Excel price list (.xlsx) or a CSV export of it.
+    function importPriceList(hideMissing) {
+        Backend.pickFile("Price list (*.xlsx *.csv)", function (name, base64, text) {
+            var isExcel = name.toLowerCase().endsWith(".xlsx")
+            if (!isExcel && !name.toLowerCase().endsWith(".csv")) {
+                Theme.error("Choose the Excel file (.xlsx) or a CSV file. Old .xls files: open in Excel and save as .xlsx.")
+                return
+            }
+            importing = true
+            Backend.call("POST", "/api/parts/import", isExcel ? { xlsx: base64, hideMissing: hideMissing } : { csv: text, hideMissing: hideMissing },
+                         function (ok, data, error) {
+                importing = false
+                if (!ok) { Theme.error(error); return }
+                Theme.notify("Price list imported" + (data.sheet ? " from sheet “" + data.sheet + "”" : "") + ": " + data.created + " new, "
+                             + data.updated + " updated, " + data.skipped + " skipped" + (data.hidden ? ", " + data.hidden + " hidden" : ""))
+                importDialog.close()
+                view.load()
+            })
+        })
+    }
+    property bool importing: false
+    function openImport() { importDialog.open() }
     Component.onCompleted: load()
     onVisibleChanged: if (visible) load()
 
@@ -60,7 +82,7 @@ Item {
                 Text { text: partsModel.count + " of " + view.allParts.length + " parts"; color: Theme.muted; font.pixelSize: 13 }
             }
             Item { Layout.fillWidth: true }
-            Button { text: "Import price list (CSV)"; flat: true; onClicked: importDialog.open() }
+            Button { text: "Import price list (Excel)"; flat: true; onClicked: importDialog.open() }
             Button { text: "+  Add part"; highlighted: true; onClicked: editor.edit(null) }
         }
         RowLayout {
@@ -131,7 +153,14 @@ Item {
                 spacing: 8
                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: "The master list is empty"; color: Theme.text; font.pixelSize: 18; font.bold: true }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; horizontalAlignment: Text.AlignHCenter; color: Theme.muted; font.pixelSize: 13
-                    text: "Open the price list in Excel, choose File > Save As > CSV,\nthen press “Import price list (CSV)”." }
+                    text: "Load your spares price list: choose the Excel file (.xlsx).\nPart codes, descriptions, HSN, GST and prices are read from it." }
+                Button {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    highlighted: true
+                    enabled: !view.importing
+                    text: view.importing ? "Importing…" : "Choose the Excel price list…"
+                    onClicked: view.importPriceList(false)
+                }
             }
         }
     }
@@ -148,7 +177,8 @@ Item {
             spacing: 10
             Text {
                 Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text; font.pixelSize: 13; lineHeight: 1.25
-                text: "In Excel open the “Spares Price List” sheet and choose File > Save As > CSV (UTF-8).\n\n"
+                text: "Choose the Excel price list (.xlsx) exactly as it is - the sheet with the columns “Material” and "
+                      + "“Material Description” is found automatically. A CSV export works too.\n\n"
                       + "Recognised columns: Material, Material Description, HSN, GST Rate, Dealer Price (DP), "
                       + "Customer Sale Price (Inc. GST), MRP, Activity Reference, hours, S/Location.\n\n"
                       + "Parts with the same code are updated (photos are kept); new codes are added."
@@ -159,16 +189,10 @@ Item {
                 Item { Layout.fillWidth: true }
                 Button { text: "Cancel"; flat: true; onClicked: importDialog.close() }
                 Button {
-                    text: "Choose CSV file…"; highlighted: true
-                    onClicked: Backend.pickFile("CSV files (*.csv *.txt)", function (name, base64, text) {
-                        Backend.call("POST", "/api/parts/import", { csv: text, hideMissing: hideMissing.checked }, function (ok, data, error) {
-                            if (!ok) { Theme.error(error); return }
-                            Theme.notify("Price list imported: " + data.created + " new, " + data.updated + " updated, " + data.skipped + " skipped"
-                                         + (data.hidden ? ", " + data.hidden + " hidden" : ""))
-                            importDialog.close()
-                            view.load()
-                        })
-                    })
+                    highlighted: true
+                    enabled: !view.importing
+                    text: view.importing ? "Importing…" : "Choose file…"
+                    onClicked: view.importPriceList(hideMissing.checked)
                 }
             }
         }

@@ -65,6 +65,24 @@ Item {
                 Button { text: "Refresh"; flat: true; onClicked: view.load() }
             }
 
+            // shown until the spares price list has been loaded
+            Rectangle {
+                visible: view.d && view.d.kpi.parts === 0
+                Layout.fillWidth: true
+                implicitHeight: 84; radius: 14
+                color: "#FFF4E5"; border.color: Theme.accent
+                RowLayout {
+                    anchors.fill: parent; anchors.margins: 18; spacing: 14
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 2
+                        Text { text: "The spares list is empty"; color: Theme.text; font.pixelSize: 16; font.bold: true }
+                        Text { Layout.fillWidth: true; elide: Text.ElideRight; color: Theme.muted; font.pixelSize: 13
+                            text: "Customers cannot request anything yet. Load your Excel price list (.xlsx) - it takes a few seconds." }
+                    }
+                    Button { text: "Load the price list…"; highlighted: true; onClicked: view.openTab(3) }
+                }
+            }
+
             GridLayout {
                 Layout.fillWidth: true
                 columns: view.cols

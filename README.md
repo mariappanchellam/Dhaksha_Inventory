@@ -34,6 +34,7 @@ Web based spare-part request system written entirely in **Qt 6 / C++ / QML**.
 | `client/` | QML user interface + `Backend` C++ class. Builds for the browser (WebAssembly) and as a desktop app |
 | `shared/` | Crypto helpers used by both sides |
 | `third_party/monocypher/` | Monocypher crypto library (BSD-2-Clause / CC0) |
+| `third_party/miniz/` | miniz unzip library (MIT), used to read Excel files |
 | `docs/` | Explanation of the public/private key method |
 | `samples/` | Example CSV for importing your parts list |
 
@@ -104,15 +105,15 @@ Open `http://localhost:8080`.
    head login.
 2. Customers choose *Customer → Create an account* themselves.
 3. **Load the price list.** The program ships with an empty master list (the
-   company price list is deliberately not part of this repository). In Excel
-   open the "Spares Price List" sheet, choose *File → Save As → CSV (UTF-8)*,
-   then in the officer login open **Parts → Import price list (CSV)**. The
-   original column headings (`Material`, `Material Description`, `HSN`,
-   `GST Rate`, `Delaer Price (DP)`, `Customer Sale Price (Inc. GST)`,
-   `MRP ...`, `Activity Reference`, `hours`, `S/Location`) are recognised as
-   they are; see `samples/parts_import_example.csv`. Re-importing a newer price
-   list updates prices and keeps photos. Alternatively start the server once
-   with `--import-parts pricelist.csv`.
+   company price list is deliberately not part of this repository). In the
+   officer login open **Parts → Choose the Excel price list…** and pick the
+   `.xlsx` file as it is. The sheet with the columns `Material` and
+   `Material Description` is found automatically; `HSN`, `GST Rate`,
+   `Delaer Price (DP)`, `Customer Sale Price (Inc. GST)`, `MRP ...`,
+   `Activity Reference`, `hours` and `S/Location` are read as well. A CSV
+   export works too (see `samples/parts_import_example.csv`). Re-importing a
+   newer price list updates prices and keeps photos. Alternatively start the
+   server once with `--import-parts pricelist.xlsx`.
 4. Upload a photo per part with **Parts → Edit → Upload photo**. Parts without
    a photo show a generated illustration for their category.
 5. Under **Settings** maintain the *customer type* and *engineer* lists, decide
@@ -124,6 +125,9 @@ Server options: `--port`, `--address`, `--database`, `--web-root`,
 `--print-setup-code`.
 
 ### Putting it on the internet
+
+Step-by-step guide (public IP, port forwarding, HTTPS):
+[docs/INTERNET_ACCESS.md](docs/INTERNET_ACCESS.md).
 
 * Run it on a machine with a public address and **always use HTTPS**: either
   pass `--cert` and `--key`, or (recommended) put nginx / Caddy in front and

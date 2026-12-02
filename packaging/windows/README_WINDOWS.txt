@@ -6,7 +6,8 @@ Dhaksha Inventory for Windows
 2. Start menu > Dhaksha Inventory > "Open Dhaksha Inventory"  ->  http://localhost:8080
 3. First time only: Start menu > Dhaksha Inventory > "Show officer setup code".
    On the web site choose Inventory Officer > Create an account and enter the code.
-4. In the officer login open Parts > Import price list (CSV) to load the spares list.
+4. In the officer login open Parts > "Choose the Excel price list" and pick your
+   price list .xlsx file. Until this is done the spares list is empty.
 
 Other computers and phones on the network open  http://<name-or-address-of-this-PC>:8080
 Customers do NOT install anything.

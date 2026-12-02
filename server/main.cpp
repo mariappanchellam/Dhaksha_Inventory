@@ -28,7 +28,7 @@ int main(int argc, char *argv[])
         {"cert", "TLS certificate chain in PEM format (enables HTTPS).", "file"},
         {"key", "TLS private key in PEM format.", "file"},
         {"origin", "Allowed CORS origin (default *).", "origin", "*"},
-        {"import-parts", "Import a price list CSV into the catalogue at start-up.", "file"},
+        {"import-parts", "Import a price list (.xlsx or .csv) into the catalogue at start-up.", "file"},
         {"print-setup-code", "Print the officer setup code stored in the database and exit."},
     });
     parser.process(app);
@@ -54,7 +54,10 @@ int main(int argc, char *argv[])
             out << "Cannot read " << parser.value("import-parts") << Qt::endl;
             return 1;
         }
-        const QJsonObject r = db.importPartsCsv(QString::fromUtf8(f.readAll()), false);
+        const QByteArray content = f.readAll();
+        const QJsonObject r = parser.value("import-parts").endsWith(QLatin1String(".xlsx"), Qt::CaseInsensitive)
+                                  ? db.importPartsXlsx(content, false)
+                                  : db.importPartsCsv(QString::fromUtf8(content), false);
         if (r.contains("error")) {
             out << "Import failed: " << r.value("error").toString() << Qt::endl;
             return 1;

@@ -59,6 +59,10 @@ public:
     bool setPartImage(qint64 id, const QByteArray &data, const QString &mime);
     bool partImage(qint64 id, QByteArray *data, QString *mime, QString *category, QString *partNo);
     QJsonObject importPartsCsv(const QString &csv, bool hideMissing);
+    // Excel workbook: the first sheet that has part code + description columns is imported.
+    QJsonObject importPartsXlsx(const QByteArray &fileContent, bool hideMissing);
+    QJsonObject importPartsTable(const QList<QStringList> &table, bool hideMissing);
+    static bool hasPartColumns(const QStringList &header);
     static QString guessCategory(const QString &description);
     int partCount();
 
