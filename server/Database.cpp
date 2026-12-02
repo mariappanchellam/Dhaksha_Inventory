@@ -118,7 +118,7 @@ QJsonObject User::toJson() const
 {
     return {{"id", id},           {"username", username}, {"fullName", fullName}, {"company", company},
             {"email", email},     {"phone", phone},       {"role", role},         {"status", status},
-            {"createdAt", createdAt}};
+            {"createdAt", createdAt}, {"approved", approved}};
 }
 
 // ---------------------------------------------------------------------------
@@ -250,6 +250,7 @@ bool Database::migrate(QString *error)
     addColumn("parts", "hours", "REAL NOT NULL DEFAULT 0");
     addColumn("parts", "store_location", "TEXT NOT NULL DEFAULT ''");
     addColumn("requests", "drone_serial", "TEXT NOT NULL DEFAULT ''");
+    addColumn("users", "approved", "INTEGER NOT NULL DEFAULT 1");   // existing accounts stay usable
     addColumn("request_items", "unit_price", "REAL NOT NULL DEFAULT 0");
 
     // Database-level guarantee for "a submitted request cannot be modified":
@@ -271,6 +272,8 @@ void Database::seed()
     if (setting(QStringLiteral("serviceEngineers")).isEmpty())
         setListSetting(QStringLiteral("serviceEngineers"), {});
 
+    if (setting(QStringLiteral("requireApproval")).isEmpty())
+        setSetting(QStringLiteral("requireApproval"), QStringLiteral("1"));
     if (setting(QStringLiteral("trackStock")).isEmpty())
         setSetting(QStringLiteral("trackStock"), QStringLiteral("0"));
     if (setting(QStringLiteral("showMrpToCustomers")).isEmpty())
@@ -319,7 +322,7 @@ void Database::setListSetting(const QString &key, const QJsonArray &values)
 // ---------------------------------------------------------------------------
 
 static const QString kUserCols =
-    QStringLiteral("u.id,u.username,u.full_name,u.company,u.email,u.phone,u.role,u.status,u.public_key,u.created_at");
+    QStringLiteral("u.id,u.username,u.full_name,u.company,u.email,u.phone,u.role,u.status,u.public_key,u.created_at,u.approved");
 
 User Database::userFromQuery(const QSqlQuery &q)
 {
@@ -334,6 +337,7 @@ User Database::userFromQuery(const QSqlQuery &q)
     u.status = q.value(7).toString();
     u.publicKey = q.value(8).toByteArray();
     u.createdAt = q.value(9).toString();
+    u.approved = q.value(10).toInt() != 0;
     return u;
 }
 
@@ -357,10 +361,10 @@ bool Database::createUser(User &user, QString *error)
 {
     bool ok = false;
     user.createdAt = nowIso();
-    QSqlQuery q = run(QStringLiteral("INSERT INTO users(username,full_name,company,email,phone,role,status,public_key,created_at) "
-                                     "VALUES(?,?,?,?,?,?,'active',?,?)"),
+    QSqlQuery q = run(QStringLiteral("INSERT INTO users(username,full_name,company,email,phone,role,status,public_key,created_at,approved) "
+                                     "VALUES(?,?,?,?,?,?,'active',?,?,?)"),
                       {user.username, user.fullName, user.company, user.email, user.phone, user.role, user.publicKey,
-                       user.createdAt},
+                       user.createdAt, user.approved ? 1 : 0},
                       &ok);
     if (!ok) {
         *error = QStringLiteral("That username is already taken.");
@@ -378,7 +382,18 @@ QJsonArray Database::users()
         " u.created_at AS createdAt, hex(u.public_key) AS publicKeyHex,"
         " (SELECT COUNT(*) FROM requests r WHERE r.user_id=u.id) AS requestCount,"
         " (SELECT COUNT(*) FROM requests r WHERE r.user_id=u.id AND r.status='PENDING') AS pendingCount"
-        " FROM users u ORDER BY u.role DESC, u.full_name COLLATE NOCASE"));
+        " , u.approved"
+        " FROM users u ORDER BY u.approved ASC, u.role DESC, u.full_name COLLATE NOCASE"));
+}
+
+bool Database::approveUser(qint64 id)
+{
+    return run(QStringLiteral("UPDATE users SET approved=1 WHERE id=?"), {id}).numRowsAffected() > 0;
+}
+
+int Database::pendingUserCount()
+{
+    return scalar(QStringLiteral("SELECT COUNT(*) FROM users WHERE approved=0 AND status='active'")).toInt();
 }
 
 bool Database::setUserStatus(qint64 id, const QString &status)
@@ -403,7 +418,7 @@ void Database::createSession(const QByteArray &tokenHash, qint64 userId, int ttl
 std::optional<User> Database::userForSession(const QByteArray &tokenHash)
 {
     QSqlQuery q = run(QStringLiteral("SELECT %1 FROM sessions s JOIN users u ON u.id=s.user_id "
-                                     "WHERE s.token_hash=? AND s.expires_at>? AND u.status='active'")
+                                     "WHERE s.token_hash=? AND s.expires_at>? AND u.status='active' AND u.approved=1")
                           .arg(kUserCols),
                       {tokenHash, QDateTime::currentSecsSinceEpoch()});
     if (!q.next())
@@ -1068,6 +1083,7 @@ QJsonObject Database::dashboard()
                                                 "ON r.id=i.request_id WHERE r.status IN ('PENDING','PROCESSING')")).toDouble());
     k.insert("parts", scalar(QStringLiteral("SELECT COUNT(*) FROM parts WHERE active=1")).toInt());
     k.insert("customers", scalar(QStringLiteral("SELECT COUNT(*) FROM users WHERE role='customer'")).toInt());
+    k.insert("pendingUsers", pendingUserCount());
     k.insert("urgentOpen", scalar(QStringLiteral("SELECT COUNT(*) FROM requests WHERE priority='Urgent' AND status IN "
                                                  "('PENDING','PROCESSING')")).toInt());
     k.insert("avgTurnaroundHours",

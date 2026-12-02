@@ -26,10 +26,38 @@ Item {
     Connections {
         target: Backend
         function onLoginFailed(message) { errorText.text = message; shake.restart() }
-        function onRegistered(name) {
-            Theme.notify("Account created. Signing you in…")
+        function onRegistered(name, pendingApproval, keyFingerprint) {
             page.registering = false
+            if (pendingApproval) {
+                pendingDialog.fingerprint = keyFingerprint
+                pendingDialog.open()
+                return
+            }
+            Theme.notify("Account created. Signing you in…")
             Backend.login(name, password.text, page.role)
+        }
+    }
+
+    Dialog {
+        id: pendingDialog
+        property string fingerprint
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 32, 460)
+        modal: true
+        title: "Waiting for approval"
+        standardButtons: Dialog.Ok
+        contentItem: Column {
+            spacing: 12
+            Text { width: parent.width; wrapMode: Text.Wrap; color: Theme.text; font.pixelSize: 14; lineHeight: 1.25
+                text: "Dhaksha inventory has to approve your account before you can sign in. Tell them this key fingerprint so they can be sure the account is really yours:" }
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: fpText.implicitWidth + 32; height: 44; radius: 8; color: "#E7F0EB"
+                TextEdit { id: fpText; anchors.centerIn: parent; readOnly: true; selectByMouse: true; text: pendingDialog.fingerprint; color: Theme.navy; font.pixelSize: 18; font.bold: true }
+            }
+            Text { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 12
+                text: "After approval sign in with the user name and password you just chose." }
         }
     }
 

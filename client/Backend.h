@@ -68,7 +68,8 @@ signals:
     void userChanged();
     void busyChanged();
     void loginFailed(const QString &message);
-    void registered(const QString &username);
+    // pendingApproval: the officer has to approve the account before the first sign-in
+    void registered(const QString &username, bool pendingApproval, const QString &keyFingerprint);
     void sessionExpired();
 
 private:

@@ -22,6 +22,7 @@ struct User {
     QString status; // "active" | "blocked"
     QByteArray publicKey;
     QString createdAt;
+    bool approved = true; // new customer accounts wait for the officer's approval
 
     bool isOfficer() const { return role == QLatin1String("officer"); }
     QJsonObject toJson() const;
@@ -44,6 +45,8 @@ public:
     bool createUser(User &user, QString *error);
     QJsonArray users();
     bool setUserStatus(qint64 id, const QString &status);
+    bool approveUser(qint64 id);
+    int pendingUserCount();
     int officerCount();
 
     void createSession(const QByteArray &tokenHash, qint64 userId, int ttlSeconds);

@@ -8,6 +8,7 @@ Item {
     id: view
     property var d: null
     signal pendingChanged(int n)
+    signal pendingUsersChanged(int n)
     signal openRequests(var preset)
     signal openTab(int index)
 
@@ -17,6 +18,7 @@ Item {
             if (!ok) return
             d = data
             pendingChanged(data.statusCounts.PENDING)
+            pendingUsersChanged(data.kpi.pendingUsers)
         })
     }
     function bars(list, valueKey, subFn) {
@@ -65,6 +67,18 @@ Item {
                 Button { text: "Refresh"; flat: true; onClicked: view.load() }
             }
 
+            Rectangle {
+                visible: view.d && view.d.kpi.pendingUsers > 0
+                Layout.fillWidth: true
+                implicitHeight: 64; radius: 14
+                color: "#FFF4E5"; border.color: Theme.accent
+                RowLayout {
+                    anchors.fill: parent; anchors.margins: 16; spacing: 14
+                    Text { Layout.fillWidth: true; elide: Text.ElideRight; color: Theme.text; font.pixelSize: 15; font.bold: true
+                        text: view.d ? view.d.kpi.pendingUsers + " new customer account(s) are waiting for your approval" : "" }
+                    Button { text: "Review"; highlighted: true; onClicked: view.openTab(4) }
+                }
+            }
             // shown until the spares price list has been loaded
             Rectangle {
                 visible: view.d && view.d.kpi.parts === 0

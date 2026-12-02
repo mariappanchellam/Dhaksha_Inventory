@@ -103,7 +103,9 @@ Open `http://localhost:8080`.
 1. On the first start the server prints an **officer setup code**. Choose
    *Inventory Officer → Create an account* and enter it. That is the inventory
    head login.
-2. Customers choose *Customer → Create an account* themselves.
+2. Customers choose *Customer → Create an account* themselves. The account
+   stays locked until the officer approves it under *Users* (switch this off in
+   *Settings* if you do not want it).
 3. **Load the price list.** The program ships with an empty master list (the
    company price list is deliberately not part of this repository). In the
    officer login open **Parts → Choose the Excel price list…** and pick the

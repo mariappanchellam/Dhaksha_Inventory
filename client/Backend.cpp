@@ -206,10 +206,11 @@ void Backend::registerAccount(const QVariantMap &profile, const QString &passwor
         body.insert("proof", QString::fromLatin1(dcrypto::sign(keys, dcrypto::registerMessage(name, keys.publicKey)).toBase64()));
         keys.wipe();
         send(QStringLiteral("POST"), QStringLiteral("/api/register"), body, true,
-             [this, name](bool ok, int, const QJsonObject &, const QString &error) {
+             [this, name](bool ok, int, const QJsonObject &data, const QString &error) {
                  setBusy(false);
                  if (ok)
-                     emit registered(name);
+                     emit registered(name, !data.value("user").toObject().value("approved").toBool(true),
+                                     data.value("keyFingerprint").toString());
                  else
                      emit loginFailed(error);
              });

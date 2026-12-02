@@ -9,30 +9,54 @@ other services on that machine.
 
 There are two possible situations. Find out which one is yours first.
 
-## Situation A - the public IP belongs to a server (cloud VM / hosted machine)
+## Situation A - the server runs in the cloud (recommended)
 
-Typical for AWS, Azure, a data-centre machine. Install Dhaksha Inventory **on
-that machine**.
+Use the cloud machine that has the public IP address. Nothing has to be
+changed in the office network and no port forwarding is needed.
 
-1. Copy the installer to the server and install it:
-   * Linux (Ubuntu / Debian): `sudo apt install ./dhaksha-inventory_amd64.deb`
-     - it runs as a service and starts on boot.
-   * Windows Server: run `DhakshaInventory-Setup.exe`, tick *Start the server
-     automatically*, start it from the Start menu.
-2. Open the port in the provider's firewall. On AWS this is the instance's
-   **Security Group**: add an *Inbound rule*, type *Custom TCP*, port `8080`,
-   source `0.0.0.0/0` (anywhere). On Linux with `ufw`: `sudo ufw allow 8080/tcp`.
-3. From any browser in the world open `http://YOUR-PUBLIC-IP:8080`.
-4. Create the officer account with the setup code
-   (`sudo dhaksha-inventory setup-code` on Linux, *Show officer setup code* on
-   Windows) and import the Excel price list under *Parts*.
+### Linux cloud machine (Ubuntu 22.04+ / Debian 12+)
 
-To move the data you already entered on the office PC, stop both servers and
-copy the single file `dhaksha_inventory.db`
+Log in to the machine (SSH) and run:
+
+```bash
+wget https://github.com/mariappanchellam/Dhaksha_Inventory/releases/download/latest/dhaksha-inventory_amd64.deb
+sudo apt install ./dhaksha-inventory_amd64.deb
+sudo dhaksha-inventory setup-code
+```
+
+The server now runs as a service and starts again after every reboot.
+
+### Windows cloud machine
+
+Run `DhakshaInventory-Setup.exe`, tick *Start the server automatically when
+Windows starts*, then start it from the Start menu. In *Windows Defender
+Firewall → Advanced settings → Inbound Rules → Dhaksha Inventory → Properties
+→ Advanced* tick **Public**.
+
+### Open the port in the cloud firewall
+
+The cloud provider blocks all ports by default. On AWS: *EC2 → Instances →
+your instance → Security → Security group → Edit inbound rules → Add rule*:
+type *Custom TCP*, port `8080`, source `0.0.0.0/0`. If 8080 is already used by
+another service on that machine choose another port (Linux: `PORT=` in
+`/etc/default/dhaksha-inventory`, then `sudo systemctl restart dhaksha-inventory`).
+
+### First use
+
+1. From any browser open `http://YOUR-PUBLIC-IP:8080`.
+2. *Inventory Officer → Create an account* with the setup code.
+3. *Settings → Generate a new code* (so the old code cannot be reused).
+4. *Parts → Choose the Excel price list…* and pick the `.xlsx` file from your
+   own computer - it is uploaded to the cloud server.
+5. Customers open the same address, create an account and tell you their key
+   fingerprint; you approve them under *Users*.
+
+To move data you already entered on an office PC, stop both servers and copy
+the single file `dhaksha_inventory.db`
 (Windows: `C:\ProgramData\DhakshaInventory\`, Linux: `/var/lib/dhaksha-inventory/`)
-to the same place on the new machine.
+to the same place on the cloud machine.
 
-## Situation B - the public IP is the address of your office internet line
+## Situation B - only if no cloud machine is available: port forwarding
 
 The server keeps running on the office PC; the router forwards outside
 connections to it.
@@ -96,4 +120,5 @@ files: `--cert fullchain.pem --key privkey.pem` (Linux: `EXTRA_ARGS` in
 * The officer setup code was regenerated after the officer account was created
   (*Settings → Generate a new code*), so nobody else can create an officer.
 * `dhaksha_inventory.db` is backed up regularly.
-* Unknown customer accounts can be blocked under *Users*.
+* New customer accounts need approval (*Settings*, on by default); compare the
+  key fingerprint before approving. Accounts can be blocked under *Users*.

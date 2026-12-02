@@ -192,11 +192,14 @@ QHttpServerResponse ApiServer::handleRegister(const QHttpServerRequest &request)
             return fail(Status::Forbidden, QStringLiteral("The officer invite code is not correct."));
         user.role = QStringLiteral("officer");
     }
+    // On the internet anybody can reach the sign-up form, so a new customer account
+    // stays locked until the inventory officer has approved it.
+    user.approved = user.role == QLatin1String("officer") || m_db->setting("requireApproval") != QLatin1String("1");
     QString error;
     if (!m_db->createUser(user, &error))
         return fail(Status::Conflict, error);
     qInfo().noquote() << "Registered" << user.role << user.username << "key" << dcrypto::fingerprint(user.publicKey);
-    return json({{"user", user.toJson()}}, Status::Created);
+    return json({{"user", user.toJson()}, {"keyFingerprint", dcrypto::fingerprint(user.publicKey)}}, Status::Created);
 }
 
 // Step 1 - the server hands out a fresh random number (nonce).
@@ -243,6 +246,9 @@ QHttpServerResponse ApiServer::handleLogin(const QHttpServerRequest &request)
     const bool valid = dcrypto::verify(publicKey, dcrypto::loginMessage(challenge.username, challenge.nonce), signature);
     if (!user || !valid)
         return fail(Status::Unauthorized, generic);
+    if (!user->approved)
+        return fail(Status::Forbidden, QStringLiteral("Your account is waiting for approval by Dhaksha inventory. "
+                                                      "Tell them your key fingerprint: %1").arg(dcrypto::fingerprint(user->publicKey)));
     if (user->status != QLatin1String("active"))
         return fail(Status::Forbidden, QStringLiteral("This account has been blocked. Contact Dhaksha inventory."));
     const QString wantedRole = body.value("role").toString();
@@ -332,7 +338,17 @@ void ApiServer::serveStatic(const QHttpServerRequest &request, QHttpServerRespon
     }
     headers.append("Content-Type", mimeFor(file));
     headers.append("X-Content-Type-Options", "nosniff");
+    // "no-cache" + ETag: the browser keeps its copy and only asks "has it changed?".
+    // An unchanged file is answered with a tiny 304 instead of the 11 MB application.
+    const QFileInfo info(file);
+    const QByteArray etag = '"' + QByteArray::number(info.size(), 16) + '-'
+                            + QByteArray::number(info.lastModified().toSecsSinceEpoch(), 16) + '"';
     headers.append("Cache-Control", "no-cache");
+    headers.append("ETag", etag);
+    if (request.value("If-None-Match") == etag) {
+        responder.write(headers, Status::NotModified);
+        return;
+    }
     // The big WebAssembly file is shipped pre-compressed (see scripts/build_web.sh).
     QFile gz(file + QLatin1String(".gz"));
     if (request.value("Accept-Encoding").contains("gzip") && gz.open(QIODevice::ReadOnly)) {
@@ -374,6 +390,7 @@ void ApiServer::registerRoutes()
                              {"serviceEngineers", m_db->listSetting("serviceEngineers")},
                              {"urgencies", QJsonArray{"Normal", "Urgent"}},
                              {"trackStock", m_db->setting("trackStock") == QLatin1String("1")},
+                             {"requireApproval", m_db->setting("requireApproval") == QLatin1String("1")},
                              {"showMrpToCustomers", m_db->setting("showMrpToCustomers") == QLatin1String("1")}};
             if (u.isOfficer())
                 meta.insert("officerInviteCode", m_db->setting("officerInviteCode"));
@@ -389,6 +406,8 @@ void ApiServer::registerRoutes()
                 m_db->setListSetting("customerTypes", body.value("customerTypes").toArray());
             if (body.contains("serviceEngineers"))
                 m_db->setListSetting("serviceEngineers", body.value("serviceEngineers").toArray());
+            if (body.contains("requireApproval"))
+                m_db->setSetting("requireApproval", body.value("requireApproval").toBool() ? "1" : "0");
             if (body.contains("trackStock"))
                 m_db->setSetting("trackStock", body.value("trackStock").toBool() ? "1" : "0");
             if (body.contains("showMrpToCustomers"))
@@ -553,6 +572,11 @@ void ApiServer::registerRoutes()
                 list.replace(i, u);
             }
             return json({{"users", list}});
+        });
+    });
+    m_http.route("/api/users/<arg>/approve", Method::Post, [this](qint64 id, const QHttpServerRequest &r) {
+        return guarded(r, true, [&](const User &) {
+            return m_db->approveUser(id) ? json({{"ok", true}}) : fail(Status::NotFound, QStringLiteral("User not found."));
         });
     });
     m_http.route("/api/users/<arg>/status", Method::Post, [this](qint64 id, const QHttpServerRequest &r) {

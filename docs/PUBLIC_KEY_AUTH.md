@@ -95,6 +95,45 @@ An **inventory officer** account additionally needs the *officer setup code*
 which the server prints on first start (and which the officer can regenerate
 under *Settings*).
 
+## 4a. "How do we give the public key to the customer?" - you don't
+
+Nobody hands out keys. This is the part that is different from, say, SSH keys
+or licence files:
+
+| Question | Answer |
+|----------|--------|
+| Who creates a customer's key pair? | The customer's own browser / app, at the moment they choose their password. |
+| Who has the customer's **private** key? | Only the customer (it is recreated from the password each time they sign in). |
+| Who has the customer's **public** key? | The server. The app sent it automatically when the account was created. |
+| What does the inventory officer give the customer? | Only the **web address** of the server. |
+| What does the customer give the officer? | Nothing is required. To be safe, the short **key fingerprint** (see below). |
+
+So with the server in the cloud the flow is exactly the same as on a local
+network: the keys are made on each user's device and the public halves meet on
+the server.
+
+### Approval: deciding who may use an internet-facing server
+
+On the internet anybody can open the sign-up form. Therefore a new customer
+account is **locked until the inventory officer approves it** (*Users →
+Approve*; can be switched off under *Settings*).
+
+1. The customer creates an account. The app shows a **key fingerprint**, e.g.
+   `A747-742B-7495-59F0` - a short checksum of their public key.
+2. The customer tells the officer the fingerprint (phone, WhatsApp, e-mail).
+3. The officer opens *Users*, finds the waiting account, compares the
+   fingerprint shown there with the one the customer read out, and presses
+   *Approve*.
+
+Comparing the fingerprint is what proves that the public key stored on the
+server really belongs to that person, and not to somebody who registered an
+account in their name. It is the same idea as checking a certificate
+fingerprint.
+
+An officer account can only be created with the **officer setup code**. On a
+cloud server generate a new code right after creating your officer account
+(*Settings → Generate a new code*).
+
 ## 5. Bonus: every request is digitally signed
 
 Login proves *who is connected*. A signature on a document proves *who wrote
@@ -133,7 +172,7 @@ say "I did not order that").
 | Client login flow | `client/Backend.cpp` | `login()`, `startChallenge()` |
 | Client registration | `client/Backend.cpp` | `registerAccount()` |
 | Client signs a request | `client/Backend.cpp` | `submitRequest()` |
-| Server: store public key | `server/ApiServer.cpp` | `handleRegister()` |
+| Server: store public key, hold new customers for approval | `server/ApiServer.cpp` | `handleRegister()` |
 | Server: issue challenge | `server/ApiServer.cpp` | `handleChallenge()` |
 | Server: verify, open session | `server/ApiServer.cpp` | `handleLogin()` |
 | Server: verify signed request | `server/ApiServer.cpp` | `handleSubmit()` |

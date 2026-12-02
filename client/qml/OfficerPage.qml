@@ -6,6 +6,7 @@ Item {
     id: page
     property int tab: 0
     property int pendingCount: 0
+    property int pendingUsers: 0
 
     ColumnLayout {
         anchors.fill: parent
@@ -13,7 +14,7 @@ Item {
         TopBar {
             Layout.fillWidth: true
             tabs: ["Dashboard", "Requests", "Sent items", "Parts", "Users", "Settings"]
-            badges: ({ 1: page.pendingCount })
+            badges: ({ 1: page.pendingCount, 4: page.pendingUsers })
             currentIndex: page.tab
             onSelected: (i) => page.tab = i
         }
@@ -23,6 +24,7 @@ Item {
             currentIndex: page.tab
             DashboardView {
                 onPendingChanged: (n) => page.pendingCount = n
+                onPendingUsersChanged: (n) => page.pendingUsers = n
                 onOpenRequests: (preset) => { page.tab = 1; browser.applyPreset(preset) }
                 onOpenTab: (i) => page.tab = i
             }
@@ -33,7 +35,7 @@ Item {
             }
             SentItemsView {}
             PartsAdminView {}
-            UsersView { onOpenRequests: (preset) => { page.tab = 1; browser.applyPreset(preset) } }
+            UsersView { onPendingChanged: (n) => page.pendingUsers = n; onOpenRequests: (preset) => { page.tab = 1; browser.applyPreset(preset) } }
             SettingsView {}
         }
     }

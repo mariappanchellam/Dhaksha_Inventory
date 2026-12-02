@@ -16,13 +16,15 @@ Item {
             engineers.text = data.serviceEngineers.join("\n")
             inviteCode = data.officerInviteCode || ""
             trackStock.checked = data.trackStock
+            approval.checked = data.requireApproval
             showMrp.checked = data.showMrpToCustomers
         })
     }
     function lines(text) { return text.split("\n").map((s) => s.trim()).filter((s) => s !== "") }
     function save(extra) {
         var body = { customerTypes: lines(types.text), serviceEngineers: lines(engineers.text),
-                     trackStock: trackStock.checked, showMrpToCustomers: showMrp.checked }
+                     trackStock: trackStock.checked, showMrpToCustomers: showMrp.checked,
+                     requireApproval: approval.checked }
         if (extra) body.rotateInviteCode = true
         Backend.call("PUT", "/api/meta", body, function (ok, data, error) {
             if (!ok) { Theme.error(error); return }
@@ -75,6 +77,7 @@ Item {
                     id: opt
                     x: 18; y: 14; width: parent.width - 36; spacing: 0
                     Text { text: "Options"; color: Theme.text; font.pixelSize: 16; font.bold: true }
+                    CheckBox { id: approval; text: "New customer accounts need my approval before they can sign in (recommended on the internet)" }
                     CheckBox { id: showMrp; text: "Show the MRP (excl. GST) to customers. Dealer prices are never shown to them." }
                     CheckBox { id: trackStock; text: "Track stock quantities (reduce stock when a request is dispatched, show low-stock warnings)" }
                 }
