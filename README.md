@@ -46,6 +46,7 @@ site, Linux and Android) and published on the
 | File | Use |
 |------|-----|
 | `DhakshaInventory-Setup.exe` | **Windows installer**: Start menu / desktop shortcuts, firewall rule, uninstaller. Data in `C:\ProgramData\DhakshaInventory` |
+| `DhakshaSparesRequest-Setup.exe` | **Customer application for Windows** (optional): asks for the server address, no administrator rights. Silent: `/S /SERVER=http://host:8080` |
 | `DhakshaInventory-windows-x64.zip` | Windows without installation: unzip, double-click `start_server.bat`, open `http://localhost:8080` |
 | `dhaksha-inventory_amd64.deb` | **Linux installer** (Ubuntu 22.04+/Debian 12+): `sudo apt install ./dhaksha-inventory_amd64.deb`. Runs as a service, starts on boot |
 | `DhakshaInventory-linux-x64.tar.gz` | Any other Linux, no installation: extract, run `./start_server.sh` |

@@ -117,12 +117,15 @@ jobs:
           cd packaging/windows
           makensis -V2 -DSRC="$GITHUB_WORKSPACE/package/DhakshaInventory" -DVERSION=1.0.${{ github.run_number }} \
                    -DOUT="$GITHUB_WORKSPACE/DhakshaInventory-Setup.exe" installer.nsi
-          ls -la "$GITHUB_WORKSPACE/DhakshaInventory-Setup.exe"
+          makensis -V2 -DSRC="$GITHUB_WORKSPACE/package/DhakshaInventory" -DVERSION=1.0.${{ github.run_number }} \
+                   -DOUT="$GITHUB_WORKSPACE/DhakshaSparesRequest-Setup.exe" customer_installer.nsi
+          ls -la "$GITHUB_WORKSPACE"/*-Setup.exe
       - uses: actions/upload-artifact@v4
         with:
           name: DhakshaInventory-windows-x64
           path: |
             DhakshaInventory-Setup.exe
+            DhakshaSparesRequest-Setup.exe
             DhakshaInventory-windows-x64.zip
       - name: Attach the zip to the "latest" release
         env:
@@ -167,12 +170,36 @@ jobs:
           if (Test-Path "$d\dhaksha_server.exe") { throw "uninstall left the program behind" }
           if (-not (Test-Path "$data\dhaksha_inventory.db")) { throw "uninstall removed the database" }
           "Installer test passed"
-      - name: Attach the tested setup program to the "latest" release
+      - name: Customer application - silent install, start, uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Start-Process -FilePath .\DhakshaSparesRequest-Setup.exe -ArgumentList "/S","/SERVER=http://192.0.2.10:8080" -Wait
+          $d = "$env:LOCALAPPDATA\Programs\Dhaksha Spares Request"
+          foreach ($f in "dhaksha_inventory.exe", "Qt6Quick.dll", "platforms\qwindows.dll", "uninstall.exe") {
+            if (-not (Test-Path "$d\$f")) { throw "missing after install: $f" }
+          }
+          if (Test-Path "$d\dhaksha_server.exe") { throw "the customer package must not contain the server" }
+          $url = (Get-ItemProperty "HKCU:\Software\Dhaksha\DhakshaInventory").serverUrl
+          if ($url -ne "http://192.0.2.10:8080") { throw "server address was not stored: $url" }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Dhaksha Spares Request.lnk")) { throw "Start menu shortcut missing" }
+          # the window must open and stay open (catches missing DLLs / QML modules)
+          $p = Start-Process -FilePath "$d\dhaksha_inventory.exe" -PassThru
+          Start-Sleep -Seconds 12
+          if ($p.HasExited) { throw "the application closed by itself, exit code $($p.ExitCode)" }
+          $p.Refresh()
+          if ($p.MainWindowHandle -eq 0) { throw "the application has no window" }
+          "window title: $($p.MainWindowTitle)"
+          Stop-Process -Id $p.Id -Force
+          Start-Process -FilePath "$d\uninstall.exe" -ArgumentList "/S","_?=$d" -Wait
+          if (Test-Path "$d\dhaksha_inventory.exe") { throw "uninstall left the program behind" }
+          "Customer installer test passed"
+      - name: Attach the tested setup programs to the "latest" release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release upload latest DhakshaInventory-Setup.exe --clobber
+        run: gh release upload latest DhakshaInventory-Setup.exe DhakshaSparesRequest-Setup.exe --clobber
 
   linux:
     name: 4. Linux package
