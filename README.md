@@ -37,6 +37,7 @@ Web based spare-part request system written entirely in **Qt 6 / C++ / QML**.
 | `third_party/miniz/` | miniz unzip library (MIT), used to read Excel files |
 | `docs/` | Explanation of the public/private key method |
 | `samples/` | Example CSV for importing your parts list |
+| `data/` | `dhaksha_spares_list_random_prices.xlsx`: the 316 spares (real part codes, descriptions, HSN, GST) with **random, not real, prices** - ready to import under *Parts* |
 
 ## Download ready-made builds
 
