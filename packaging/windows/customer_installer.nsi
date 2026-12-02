@@ -42,10 +42,32 @@ Page custom ServerPage ServerPageLeave
 Function .onInit
   ; keep an address entered earlier; /SERVER=... on the command line wins
   ReadRegStr $ServerUrl HKCU "${SETTINGS}" "serverUrl"
+  ; (GetOptions cannot be used: it cuts the value at the "/" of "http://")
   ${GetParameters} $R0
-  ClearErrors
-  ${GetOptions} $R0 "/SERVER=" $R1
-  IfErrors +2
+  StrCpy $R1 ""
+  StrLen $R2 $R0
+  StrCpy $R3 0
+  find:
+    IntCmp $R3 $R2 parsed 0 parsed
+    StrCpy $R4 $R0 8 $R3
+    StrCmp $R4 "/SERVER=" found
+    IntOp $R3 $R3 + 1
+    Goto find
+  found:
+    IntOp $R3 $R3 + 8
+    StrCpy $R1 $R0 "" $R3
+    StrCpy $R5 0
+  cut:
+    StrCpy $R4 $R1 1 $R5
+    StrCmp $R4 "" parsed
+    StrCmp $R4 " " 0 next
+    StrCpy $R1 $R1 $R5
+    Goto parsed
+  next:
+    IntOp $R5 $R5 + 1
+    Goto cut
+  parsed:
+  StrCmp $R1 "" +2
   StrCpy $ServerUrl $R1
   StrCmp $ServerUrl "" 0 +2
   StrCpy $ServerUrl "http://"

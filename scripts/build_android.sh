@@ -16,10 +16,10 @@ SIGN=OFF; [ -n "${QT_ANDROID_KEYSTORE_PATH:-}" ] && SIGN=ON
     -DQT_HOST_PATH="$QT_DESKTOP" -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
     -DQT_ANDROID_SIGN_APK=$SIGN ${EXTRA_CMAKE_ARGS:-}
 # Gradle downloads its plug-ins from the internet; retry when the download server is busy.
-for attempt in 1 2 3; do
+for attempt in 1 2 3 4 5 6; do
     cmake --build "$ROOT/build/android" && break
-    [ "$attempt" = 3 ] && exit 1
-    echo "Build attempt $attempt failed, retrying in 45 s ..."; sleep 45
+    [ "$attempt" = 6 ] && exit 1
+    echo "Build attempt $attempt failed, retrying in $((attempt * 60)) s ..."; sleep $((attempt * 60))
 done
 echo
 find "$ROOT/build/android/client/android-build/build/outputs/apk" -name "*.apk"
