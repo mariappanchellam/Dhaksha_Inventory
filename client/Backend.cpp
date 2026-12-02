@@ -39,8 +39,13 @@ bool Backend::serverUrlEditable() const
 void Backend::setServerUrl(const QString &url)
 {
     QString clean = url.trimmed();
+    clean.remove(QLatin1Char(' '));
     while (clean.endsWith(QLatin1Char('/')))
         clean.chop(1);
+    // "15.0.0.1:8090" typed without the scheme
+    if (!clean.isEmpty() && !clean.startsWith(QLatin1String("http://"), Qt::CaseInsensitive)
+        && !clean.startsWith(QLatin1String("https://"), Qt::CaseInsensitive))
+        clean.prepend(QLatin1String("http://"));
     if (clean == m_serverUrl)
         return;
     m_serverUrl = clean;
@@ -92,7 +97,8 @@ void Backend::send(const QString &method, const QString &path, const QJsonObject
         }
         QString error = data.value(QLatin1String("error")).toString();
         if (error.isEmpty())
-            error = status == 0 ? tr("Cannot reach the server. Check your internet connection.")
+            error = status == 0 ? tr("Cannot reach the server at %1 (%2). Check the server address and port.")
+                                      .arg(m_serverUrl, reply->errorString())
                                 : tr("The server reported an error (%1).").arg(status);
         const bool hadSession = !m_token.isEmpty();
         done(false, status, data, error);

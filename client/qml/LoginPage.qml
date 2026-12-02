@@ -12,6 +12,8 @@ Item {
 
     function submit() {
         errorText.text = ""
+        // use the address exactly as it is typed now (not only after Enter was pressed in the field)
+        if (Backend.serverUrlEditable) Backend.serverUrl = serverField.text
         if (registering) {
             if (password.text !== password2.text) { errorText.text = "The two passwords do not match."; return }
             Backend.registerAccount({
@@ -260,10 +262,12 @@ Item {
                     TapHandler { onTapped: { page.registering = !page.registering; errorText.text = "" } }
                 }
                 TextField {
+                    id: serverField
                     visible: Backend.serverUrlEditable
                     Layout.fillWidth: true
-                    placeholderText: "Server address"
+                    placeholderText: "Server address, e.g. http://15.0.0.1:8090"
                     text: Backend.serverUrl
+                    inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
                     onEditingFinished: Backend.serverUrl = text
                 }
             }
