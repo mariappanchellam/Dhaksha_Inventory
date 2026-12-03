@@ -274,6 +274,29 @@ jobs:
           aqt install-qt all_os android $QT_VERSION android_arm64_v8a -O $HOME/Qt
           chmod +x $HOME/Qt/$QT_VERSION/android_arm64_v8a/bin/*
           yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" > /dev/null
+      - name: Keep Gradle downloads between builds
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-${{ env.QT_VERSION }}
+      - name: Use Google's mirror of Maven Central
+        run: |
+          # Maven Central rate-limits GitHub's build machines (HTTP 429); the mirror does not.
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'GRADLE'
+          def mirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+          settingsEvaluated { settings ->
+              settings.pluginManagement.repositories { maven { url mirror } }
+          }
+          allprojects {
+              buildscript { repositories { maven { url mirror } } }
+              repositories { maven { url mirror } }
+          }
+          GRADLE
+          sed -i 's/^          //' ~/.gradle/init.d/mirror.gradle
+          cat ~/.gradle/init.d/mirror.gradle
       - name: Build signed APK
         run: |
           # A throw-away signing key is created for every build. To update the app
