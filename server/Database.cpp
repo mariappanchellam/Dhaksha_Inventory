@@ -220,8 +220,6 @@ bool Database::migrate(QString *error)
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_requests_status ON requests(status)"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_items_request ON request_items(request_id)"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_events_request ON request_events(request_id)"),
-        QStringLiteral("CREATE TRIGGER IF NOT EXISTS trg_items_no_update BEFORE UPDATE ON request_items "
-                       "BEGIN SELECT RAISE(ABORT,'submitted request items are immutable'); END"),
         QStringLiteral("CREATE TRIGGER IF NOT EXISTS trg_items_no_delete BEFORE DELETE ON request_items "
                        "BEGIN SELECT RAISE(ABORT,'submitted request items are immutable'); END"),
     };
@@ -255,20 +253,34 @@ bool Database::migrate(QString *error)
 
     // Database-level guarantee for "a submitted request cannot be modified":
     // the customer-entered columns and the line items are frozen forever.
+    addColumn("requests", "delivery_address", "TEXT NOT NULL DEFAULT ''");
+    addColumn("requests", "contact_phone", "TEXT NOT NULL DEFAULT ''");
+    // ZA = free of cost (warranty), ZB = paid. Decided by the inventory officer per line.
+    addColumn("request_items", "warranty_type", "TEXT NOT NULL DEFAULT 'ZB'");
+
     run(QStringLiteral("DROP TRIGGER IF EXISTS trg_requests_immutable"));
-    run(QStringLiteral("CREATE TRIGGER IF NOT EXISTS trg_requests_locked BEFORE UPDATE OF "
+    run(QStringLiteral("DROP TRIGGER IF EXISTS trg_requests_locked"));
+    run(QStringLiteral("CREATE TRIGGER IF NOT EXISTS trg_requests_locked2 BEFORE UPDATE OF "
                        "client_uuid,user_id,request_date,service_engineer,customer_type,crm_ticket,priority,"
-                       "delivery_location,drone_serial,remarks,payload,signature,created_at ON requests "
+                       "delivery_location,delivery_address,contact_phone,drone_serial,remarks,payload,signature,"
+                       "created_at ON requests "
                        "BEGIN SELECT RAISE(ABORT,'submitted requests are immutable'); END"));
+    // What the customer asked for (part, quantity, price snapshot) stays frozen;
+    // only the officer's warranty decision on a line may change.
+    run(QStringLiteral("DROP TRIGGER IF EXISTS trg_items_no_update"));
+    run(QStringLiteral("CREATE TRIGGER IF NOT EXISTS trg_items_locked BEFORE UPDATE OF "
+                       "request_id,part_id,part_no,part_name,unit,qty,unit_price ON request_items "
+                       "BEGIN SELECT RAISE(ABORT,'submitted request items are immutable'); END"));
     return true;
 }
 
 void Database::seed()
 {
-    if (setting(QStringLiteral("customerTypes")).isEmpty()) {
-        setListSetting(QStringLiteral("customerTypes"),
-                       {"Direct Customer", "Dealer / Distributor", "Service Center", "Warranty", "AMC", "Internal"});
-    }
+    const QJsonArray customerTypes{"Direct Customer", "Dealer/Distributor", "IFFCO", "C12", "C12-DIDI", "DHQ4"};
+    const QJsonArray oldDefault{"Direct Customer", "Dealer / Distributor", "Service Center", "Warranty", "AMC", "Internal"};
+    // also replaces the list of the first release, unless the officer has edited it
+    if (setting(QStringLiteral("customerTypes")).isEmpty() || listSetting(QStringLiteral("customerTypes")) == oldDefault)
+        setListSetting(QStringLiteral("customerTypes"), customerTypes);
     if (setting(QStringLiteral("serviceEngineers")).isEmpty())
         setListSetting(QStringLiteral("serviceEngineers"), {});
 
@@ -748,8 +760,19 @@ QJsonObject Database::createRequest(const User &user, const QJsonObject &p, cons
     const QString location = p.value("location").toString().trimmed();
     const QString droneSerial = p.value("droneSerial").toString().trimmed();
     const QString remarks = p.value("remarks").toString().trimmed();
+    const QString address = p.value("deliveryAddress").toString().trimmed();
+    const QString phone = p.value("contactPhone").toString().trimmed();
     if (crm.isEmpty() || engineer.isEmpty() || droneSerial.isEmpty() || location.isEmpty()) {
         *error = QStringLiteral("Enter ticket number, engineer name, drone serial no. and location.");
+        return {};
+    }
+    if (address.size() < 10) {
+        *error = QStringLiteral("Enter the full delivery address (door no., street, area, city, state, PIN code) "
+                                "so the parts can be dispatched to the right place.");
+        return {};
+    }
+    if (address.size() > 600 || phone.size() > 30) {
+        *error = QStringLiteral("One of the fields is too long.");
         return {};
     }
     if (customerType.isEmpty()) {
@@ -779,9 +802,11 @@ QJsonObject Database::createRequest(const User &user, const QJsonObject &p, cons
     bool ok = false;
     const QString now = nowIso();
     QSqlQuery ins = run(QStringLiteral("INSERT INTO requests(client_uuid,user_id,request_date,service_engineer,customer_type,"
-                                       "crm_ticket,priority,delivery_location,drone_serial,remarks,status,payload,signature,"
-                                       "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'PENDING',?,?,?,?)"),
+                                       "crm_ticket,priority,delivery_location,drone_serial,remarks,delivery_address,contact_phone,"
+                                       "status,payload,signature,created_at,updated_at) "
+                                       "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'PENDING',?,?,?,?)"),
                         {uuid, user.id, date, engineer, customerType, crm, priority, location, droneSerial, remarks,
+                         address, phone,
                          QString::fromUtf8(payloadJson), signature, now, now},
                         &ok);
     if (!ok) {
@@ -825,14 +850,15 @@ QJsonObject Database::createRequest(const User &user, const QJsonObject &p, cons
 static const QString kRequestCols = QStringLiteral(
     "r.id, r.request_no AS requestNo, r.request_date AS requestDate, r.service_engineer AS serviceEngineer,"
     " r.customer_type AS customerType, r.crm_ticket AS crmTicket, r.priority AS urgency, r.delivery_location AS location,"
-    " r.drone_serial AS droneSerial,"
+    " r.drone_serial AS droneSerial, r.delivery_address AS deliveryAddress, r.contact_phone AS contactPhone,"
+    " (SELECT COUNT(*) FROM request_items i WHERE i.request_id=r.id AND i.warranty_type='ZA') AS freeItemCount,"
     " r.remarks, r.status, r.officer_note AS officerNote, r.courier, r.tracking_no AS trackingNo,"
     " r.handled_by AS handledBy, r.created_at AS createdAt, r.updated_at AS updatedAt, r.sent_at AS sentAt,"
     " r.completed_at AS completedAt, u.id AS customerId, u.full_name AS customerName, u.username AS customerUsername,"
     " u.company AS customerCompany,"
     " (SELECT COUNT(*) FROM request_items i WHERE i.request_id=r.id) AS itemCount,"
     " (SELECT COALESCE(SUM(i.qty),0) FROM request_items i WHERE i.request_id=r.id) AS totalQty,"
-    " (SELECT COALESCE(SUM(i.qty*i.unit_price),0) FROM request_items i WHERE i.request_id=r.id) AS totalValue,"
+    " (SELECT COALESCE(SUM((CASE WHEN i.warranty_type='ZA' THEN 0 ELSE i.qty*i.unit_price END)),0) FROM request_items i WHERE i.request_id=r.id) AS totalValue,"
     " (SELECT group_concat(i.part_name, ', ') FROM request_items i WHERE i.request_id=r.id) AS itemSummary");
 
 QJsonObject Database::requests(const User &viewer, const QUrlQuery &f)
@@ -932,7 +958,7 @@ QJsonObject Database::request(qint64 id)
         return {};
     QJsonObject o = r.first().toObject();
     o.insert("items", rows(QStringLiteral("SELECT i.part_id AS partId, i.part_no AS partNo, i.part_name AS partName,"
-                                          " i.unit, i.qty, i.unit_price AS unitPrice, p.hsn, p.stock_qty AS stockQty,"
+                                          " i.unit, i.qty, i.unit_price AS unitPrice, i.warranty_type AS warrantyType, p.hsn, p.stock_qty AS stockQty,"
                                           " p.updated_at AS partUpdatedAt"
                                           " FROM request_items i JOIN parts p ON p.id=i.part_id"
                                           " WHERE i.request_id=? ORDER BY i.id"),
@@ -941,6 +967,42 @@ QJsonObject Database::request(qint64 id)
                                            " FROM request_events WHERE request_id=? ORDER BY id"),
                             {id}));
     return o;
+}
+
+// The officer decides for every line whether it is ZA (free of cost) or ZB (paid).
+// partId 0 = all lines of the request.
+QJsonObject Database::setWarrantyType(qint64 id, qint64 partId, const QString &type, const User &officer, QString *error)
+{
+    const QString status = scalar(QStringLiteral("SELECT status FROM requests WHERE id=?"), {id}).toString();
+    if (status.isEmpty()) {
+        *error = QStringLiteral("Request not found.");
+        return {};
+    }
+    if (type != QLatin1String("ZA") && type != QLatin1String("ZB")) {
+        *error = QStringLiteral("The warranty type must be ZA or ZB.");
+        return {};
+    }
+    if (status == QLatin1String("COMPLETED") || status == QLatin1String("REJECTED")) {
+        *error = QStringLiteral("This request is closed; the warranty type can no longer be changed.");
+        return {};
+    }
+    m_db.transaction();
+    QSqlQuery q = partId ? run(QStringLiteral("UPDATE request_items SET warranty_type=? WHERE request_id=? AND part_id=? AND warranty_type<>?"),
+                               {type, id, partId, type})
+                         : run(QStringLiteral("UPDATE request_items SET warranty_type=? WHERE request_id=? AND warranty_type<>?"),
+                               {type, id, type});
+    if (q.numRowsAffected() > 0) {
+        const QString what = partId ? scalar(QStringLiteral("SELECT part_no || ' ' || part_name FROM request_items WHERE request_id=? AND part_id=?"),
+                                             {id, partId}).toString()
+                                    : QStringLiteral("all items");
+        run(QStringLiteral("INSERT INTO request_events(request_id,at,actor,from_status,to_status,note) VALUES(?,?,?,?,?,?)"),
+            {id, nowIso(), officer.fullName, status, status,
+             QStringLiteral("Warranty type of %1 set to %2").arg(what, type == QLatin1String("ZA") ? QStringLiteral("ZA (free of cost)")
+                                                                                                    : QStringLiteral("ZB (paid)"))});
+        run(QStringLiteral("UPDATE requests SET updated_at=? WHERE id=?"), {nowIso(), id});
+    }
+    m_db.commit();
+    return request(id);
 }
 
 QJsonObject Database::changeStatus(qint64 id, const User &officer, const QJsonObject &body, QString *error)
@@ -1028,18 +1090,20 @@ QJsonObject Database::sentItems(const QUrlQuery &f)
                                            " r.status, r.crm_ticket AS crmTicket, r.service_engineer AS serviceEngineer,"
                                            " r.courier, r.tracking_no AS trackingNo, r.delivery_location AS location,"
                                            " r.drone_serial AS droneSerial, r.priority AS urgency, p.hsn, p.gst_rate AS gstRate,"
-                                           " i.unit_price AS unitPrice, (i.qty*i.unit_price) AS lineValue,"
+                                           " r.delivery_address AS deliveryAddress, r.contact_phone AS contactPhone,"
+                                           " r.customer_type AS customerType, i.warranty_type AS warrantyType,"
+                                           " i.unit_price AS unitPrice, ((CASE WHEN i.warranty_type='ZA' THEN 0 ELSE i.qty*i.unit_price END)) AS lineValue,"
                                            " u.full_name AS customerName, u.company AS customerCompany,"
                                            " i.part_id AS partId, i.part_no AS partNo, i.part_name AS partName,"
                                            " p.category, i.unit, i.qty, p.updated_at AS partUpdatedAt")
                                 + base + QStringLiteral(" ORDER BY r.sent_at DESC, i.id LIMIT 2000"),
                             binds));
     out.insert("byPart", rows(QStringLiteral("SELECT i.part_id AS partId, i.part_no AS partNo, i.part_name AS partName,"
-                                             " SUM(i.qty) AS qty, SUM(i.qty*i.unit_price) AS value, COUNT(DISTINCT r.id) AS requests")
+                                             " SUM(i.qty) AS qty, SUM((CASE WHEN i.warranty_type='ZA' THEN 0 ELSE i.qty*i.unit_price END)) AS value, COUNT(DISTINCT r.id) AS requests")
                                   + base + QStringLiteral(" GROUP BY i.part_id ORDER BY qty DESC"),
                               binds));
     QSqlQuery t = run(QStringLiteral("SELECT COALESCE(SUM(i.qty),0), COUNT(DISTINCT r.id), COUNT(DISTINCT i.part_id),"
-                                     " COUNT(DISTINCT r.user_id), COALESCE(SUM(i.qty*i.unit_price),0)") + base, binds);
+                                     " COUNT(DISTINCT r.user_id), COALESCE(SUM((CASE WHEN i.warranty_type='ZA' THEN 0 ELSE i.qty*i.unit_price END)),0)") + base, binds);
     if (t.next())
         out.insert("totals", QJsonObject{{"qty", t.value(0).toInt()}, {"requests", t.value(1).toInt()},
                                          {"parts", t.value(2).toInt()}, {"customers", t.value(3).toInt()},
@@ -1074,12 +1138,12 @@ QJsonObject Database::dashboard()
     k.insert("itemsSentThisMonth",
              scalar(QStringLiteral("SELECT COALESCE(SUM(i.qty),0) FROM request_items i JOIN requests r ON r.id=i.request_id "
                                    "WHERE r.stock_deducted=1 AND substr(r.sent_at,1,10)>=?"), {monthStart}).toInt());
-    k.insert("valueSent", scalar(QStringLiteral("SELECT COALESCE(SUM(i.qty*i.unit_price),0) FROM request_items i JOIN requests r "
+    k.insert("valueSent", scalar(QStringLiteral("SELECT COALESCE(SUM((CASE WHEN i.warranty_type='ZA' THEN 0 ELSE i.qty*i.unit_price END)),0) FROM request_items i JOIN requests r "
                                                 "ON r.id=i.request_id WHERE r.stock_deducted=1")).toDouble());
     k.insert("valueSentThisMonth",
-             scalar(QStringLiteral("SELECT COALESCE(SUM(i.qty*i.unit_price),0) FROM request_items i JOIN requests r ON r.id=i.request_id "
+             scalar(QStringLiteral("SELECT COALESCE(SUM((CASE WHEN i.warranty_type='ZA' THEN 0 ELSE i.qty*i.unit_price END)),0) FROM request_items i JOIN requests r ON r.id=i.request_id "
                                    "WHERE r.stock_deducted=1 AND substr(r.sent_at,1,10)>=?"), {monthStart}).toDouble());
-    k.insert("valueOpen", scalar(QStringLiteral("SELECT COALESCE(SUM(i.qty*i.unit_price),0) FROM request_items i JOIN requests r "
+    k.insert("valueOpen", scalar(QStringLiteral("SELECT COALESCE(SUM((CASE WHEN i.warranty_type='ZA' THEN 0 ELSE i.qty*i.unit_price END)),0) FROM request_items i JOIN requests r "
                                                 "ON r.id=i.request_id WHERE r.status IN ('PENDING','PROCESSING')")).toDouble());
     k.insert("parts", scalar(QStringLiteral("SELECT COUNT(*) FROM parts WHERE active=1")).toInt());
     k.insert("customers", scalar(QStringLiteral("SELECT COUNT(*) FROM users WHERE role='customer'")).toInt());

@@ -76,6 +76,7 @@ public:
     QJsonObject requests(const User &viewer, const QUrlQuery &filter);
     QJsonObject request(qint64 id); // empty when missing
     QJsonObject changeStatus(qint64 id, const User &officer, const QJsonObject &body, QString *error);
+    QJsonObject setWarrantyType(qint64 id, qint64 partId, const QString &type, const User &officer, QString *error);
     QJsonObject sentItems(const QUrlQuery &filter);
     QJsonObject dashboard();
     QJsonObject customerSummary(const User &user);

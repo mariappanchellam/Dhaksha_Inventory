@@ -20,7 +20,7 @@ Item {
     property bool tiles: false
     property string problem: ""
     readonly property bool wide: width >= 900
-    readonly property real panelHeight: wide ? Math.max(430, height - ticketCard.height - titleBlock.height - 74) : 460
+    readonly property real panelHeight: wide ? Math.max(400, height - ticketCard.height - titleBlock.height - 74) : 460
 
     readonly property int cartQtyTotal: {
         cartRevision
@@ -80,12 +80,14 @@ Item {
         if (ticket.text.trim() === "" || engineerValue() === "" || serial.text.trim() === "" || location.text.trim() === "")
             return "Enter ticket number, drone serial no., location and engineer name."
         if (customerType.currentIndex < 0) return "Choose the customer type."
+        if (address.text.trim().length < 10)
+            return "Enter the full delivery address (door no., street, area, city, state, PIN code) so the parts reach the right place."
         if (cartModel.count === 0) return "Add at least one spare."
         return ""
     }
     function clearAll() {
         cartModel.clear(); cartRevision++
-        ticket.text = ""; serial.text = ""; location.text = ""; remarks.text = ""
+        ticket.text = ""; serial.text = ""; location.text = ""; remarks.text = ""; address.text = ""
         urgency = "Normal"; problem = ""
     }
     function doSubmit() {
@@ -94,13 +96,16 @@ Item {
         var request = {
             clientUuid: pendingUuid, requestDate: dateField.value, crmTicket: ticket.text.trim(),
             serviceEngineer: engineerValue(), droneSerial: serial.text.trim(), location: location.text.trim(),
-            urgency: view.urgency, customerType: customerType.currentText, remarks: remarks.text.trim(), items: items
+            urgency: view.urgency, customerType: customerType.currentText, remarks: remarks.text.trim(),
+            deliveryAddress: address.text.trim(), contactPhone: phone.text.trim(), items: items
         }
         submitting = true
         Backend.submitRequest(request, function (ok, data, error) {
             submitting = false
             if (!ok) { problem = error; Theme.error(error); return }
+            Backend.remember("address", address.text.trim())   // most requests go to the same place
             clearAll()
+            address.text = Backend.recall("address")
             pendingUuid = Backend.newUuid()
             doneDialog.requestNo = data.request.requestNo
             doneDialog.open()
@@ -190,6 +195,31 @@ Item {
                                     onClicked: view.urgency = modelData
                                 }
                             }
+                        }
+                    }
+                    // where the parts have to be sent
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: view.wide ? 2 : 1
+                        columnSpacing: 10; rowSpacing: 10
+                        TextArea {
+                            id: address
+                            Layout.fillWidth: true
+                            implicitHeight: 84
+                            wrapMode: TextEdit.Wrap
+                            placeholderText: "Delivery address *  (name, door no., street, area, city, state, PIN code)"
+                            text: Backend.recall("address")
+                            onTextChanged: { if (length > 600) remove(600, length); view.problem = "" }
+                        }
+                        TextField {
+                            id: phone
+                            Layout.fillWidth: !view.wide
+                            Layout.preferredWidth: 240
+                            Layout.alignment: Qt.AlignTop
+                            placeholderText: "Contact phone at delivery"
+                            maximumLength: 30
+                            inputMethodHints: Qt.ImhDialableCharactersOnly
+                            text: Backend.user.phone || ""
                         }
                     }
                 }

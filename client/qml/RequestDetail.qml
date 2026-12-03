@@ -15,18 +15,20 @@ Dialog {
     // Plain-text version for WhatsApp / e-mail (same layout as the offline request page).
     function asText() {
         var r = req, lines = ["SPARES REQUEST " + r.requestNo, "Ticket: " + r.crmTicket, "Engineer: " + r.serviceEngineer,
-                              "Drone Serial No: " + r.droneSerial, "Location: " + r.location, "Urgency: " + r.urgency,
+                              "Drone Serial No: " + r.droneSerial, "Location: " + r.location,
+                              "Delivery address: " + String(r.deliveryAddress).replace(/\n/g, ", "), "Contact phone: " + r.contactPhone, "Urgency: " + r.urgency,
                               "Customer type: " + r.customerType, "Date: " + Theme.fmtDate(r.requestDate), "Status: " + Theme.statusLabel(r.status), ""]
         for (var i = 0; i < r.items.length; i++)
-            lines.push((i + 1) + ". " + r.items[i].partNo + " - " + r.items[i].partName + " x " + r.items[i].qty)
+            lines.push((i + 1) + ". " + r.items[i].partNo + " - " + r.items[i].partName + " x " + r.items[i].qty + "  [" + warrantyLabel(r.items[i].warrantyType) + "]")
         if (r.remarks) lines.push("", "Remarks: " + r.remarks)
         return lines.join("\n")
     }
     function asCsv() {
-        var r = req, rows = [["Request no", "Ticket", "Drone serial", "Engineer", "Location", "Urgency", "Customer type", "Date", "Status", "Part code", "Description", "Qty", "Remarks"]]
+        var r = req, rows = [["Request no", "Ticket", "Drone serial", "Engineer", "Location", "Urgency", "Customer type", "Date", "Status", "Part code", "Description", "Qty", "Warranty type", "Delivery address", "Contact phone", "Remarks"]]
         for (var i = 0; i < r.items.length; i++)
             rows.push([r.requestNo, r.crmTicket, r.droneSerial, r.serviceEngineer, r.location, r.urgency, r.customerType, r.requestDate, r.status,
-                       r.items[i].partNo, r.items[i].partName, r.items[i].qty, r.remarks])
+                       r.items[i].partNo, r.items[i].partName, r.items[i].qty, warrantyLabel(r.items[i].warrantyType),
+                       r.deliveryAddress, r.contactPhone, r.remarks])
         return rows.map(function (x) { return x.map(Theme.csvCell).join(",") }).join("\r\n")
     }
 
@@ -44,6 +46,22 @@ Dialog {
         NumberAnimation { property: "scale"; from: 0.94; to: 1; duration: 260; easing.type: Easing.OutCubic }
     }
 
+    // Fetches the request again without closing or scrolling the dialog.
+    function reload() {
+        Backend.call("GET", "/api/requests/" + req.id, null, function (ok, data, error) {
+            if (ok) req = data.request
+        })
+    }
+    readonly property bool warrantyEditable: officer && req !== null && req.status !== "COMPLETED" && req.status !== "REJECTED"
+    function warrantyLabel(t) { return t === "ZA" ? "ZA-FOC" : "ZB-Paid" }
+    // partId 0 = every line of the request
+    function setWarranty(partId, type) {
+        Backend.call("POST", "/api/requests/" + req.id + "/warranty", { partId: partId, type: type }, function (ok, data, error) {
+            if (!ok) { Theme.error(error); return }
+            dialog.reload()
+            dialog.changed()
+        })
+    }
     function show(id) {
         req = null
         note.text = ""; courier.text = ""; tracking.text = ""
@@ -134,6 +152,8 @@ Dialog {
                                 { k: "Engineer name", v: dialog.req.serviceEngineer },
                                 { k: "Drone serial no.", v: dialog.req.droneSerial || "—" },
                                 { k: "Location", v: dialog.req.location || "—" },
+                                { k: "Delivery address", v: dialog.req.deliveryAddress || "— (not given)" },
+                                { k: "Contact phone at delivery", v: dialog.req.contactPhone || "—" },
                                 { k: "Urgency", v: dialog.req.urgency },
                                 { k: "Customer type", v: dialog.req.customerType },
                                 { k: "Courier / tracking", v: (dialog.req.courier || "—") + (dialog.req.trackingNo ? "  ·  " + dialog.req.trackingNo : "") },
@@ -165,6 +185,14 @@ Dialog {
                     }
 
                     // items
+                    RowLayout {
+                        visible: dialog.warrantyEditable
+                        Layout.fillWidth: true; spacing: 8
+                        Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 12
+                            text: "Warranty type per item:  ZA-FOC = free of cost (₹ 0)  ·  ZB-Paid = charged at the list price" }
+                        Button { text: "All ZA-FOC"; flat: true; onClicked: dialog.setWarranty(0, "ZA") }
+                        Button { text: "All ZB-Paid"; flat: true; onClicked: dialog.setWarranty(0, "ZB") }
+                    }
                     Text { text: dialog.req ? "Spares requested  (" + dialog.req.itemCount + " parts · qty " + dialog.req.totalQty + (dialog.req.totalValue !== undefined ? " · MRP value " + Theme.money(dialog.req.totalValue) : "") + ")" : ""; color: Theme.text; font.pixelSize: 16; font.bold: true }
                     ColumnLayout {
                         Layout.fillWidth: true
@@ -186,8 +214,31 @@ Dialog {
                                     }
                                     Text {
                                         visible: item.modelData.unitPrice !== undefined
-                                        text: visible ? Theme.money(item.modelData.unitPrice) + " each" : ""
-                                        color: Theme.muted; font.pixelSize: 12
+                                        text: !visible ? "" : item.modelData.warrantyType === "ZA" ? Theme.money(0)
+                                              : Theme.money(item.modelData.unitPrice * item.modelData.qty)
+                                        color: item.modelData.warrantyType === "ZA" ? Theme.good : Theme.text; font.pixelSize: 13; font.bold: true
+                                    }
+                                    Row {
+                                        visible: dialog.warrantyEditable
+                                        spacing: 4
+                                        Repeater {
+                                            model: ["ZA", "ZB"]
+                                            Chip {
+                                                required property string modelData
+                                                implicitHeight: 30
+                                                text: dialog.warrantyLabel(modelData)
+                                                tint: modelData === "ZA" ? Theme.good : Theme.primary
+                                                selected: item.modelData.warrantyType === modelData
+                                                onClicked: if (!selected) dialog.setWarranty(item.modelData.partId, modelData)
+                                            }
+                                        }
+                                    }
+                                    Rectangle {
+                                        visible: !dialog.warrantyEditable
+                                        implicitWidth: wt.implicitWidth + 16; implicitHeight: 24; radius: 12
+                                        color: item.modelData.warrantyType === "ZA" ? "#E3F5EC" : "#E7F0EB"
+                                        Text { id: wt; anchors.centerIn: parent; text: dialog.warrantyLabel(item.modelData.warrantyType)
+                                            color: item.modelData.warrantyType === "ZA" ? Theme.good : Theme.primary; font.pixelSize: 11; font.bold: true }
                                     }
                                     Text {
                                         visible: dialog.officer && dialog.trackStock

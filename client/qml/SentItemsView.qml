@@ -31,12 +31,13 @@ Item {
         })
     }
     function exportCsv() {
-        var lines = ["Sent on,Request no,Status,Customer,Company,Part code,Description,Category,HSN,GST %,Qty,Unit,MRP (exc. GST),Value,Ticket,Drone serial,Engineer,Location,Urgency,Courier,Tracking no"]
+        var lines = ["Sent on,Request no,Status,Customer,Company,Part code,Description,Category,HSN,GST %,Qty,Unit,Warranty type,MRP (exc. GST),Value,Customer type,Ticket,Drone serial,Engineer,Location,Delivery address,Contact phone,Urgency,Courier,Tracking no"]
         for (var i = 0; i < rows.length; i++) {
             var r = rows[i]
             lines.push([Theme.fmtDateTime(r.sentAt), r.requestNo, r.status, r.customerName, r.customerCompany, r.partNo, r.partName, r.category,
-                        r.hsn, r.gstRate, r.qty, r.unit, r.unitPrice.toFixed(2), r.lineValue.toFixed(2), r.crmTicket, r.droneSerial, r.serviceEngineer,
-                        r.location, r.urgency, r.courier, r.trackingNo].map(Theme.csvCell).join(","))
+                        r.hsn, r.gstRate, r.qty, r.unit, r.warrantyType === "ZA" ? "ZA-FOC" : "ZB-Paid", r.unitPrice.toFixed(2), r.lineValue.toFixed(2),
+                        r.customerType, r.crmTicket, r.droneSerial, r.serviceEngineer, r.location, r.deliveryAddress, r.contactPhone,
+                        r.urgency, r.courier, r.trackingNo].map(Theme.csvCell).join(","))
         }
         Backend.saveTextFile("dhaksha-sent-items-" + Backend.today() + ".csv", lines.join("\r\n"))
     }
@@ -141,7 +142,8 @@ Item {
                             }
                             Cell { col: 3; text: line.modelData.customerName + (line.modelData.customerCompany ? " · " + line.modelData.customerCompany : "") }
                             Cell { col: 4; text: line.modelData.qty + " " + line.modelData.unit; font.bold: true }
-                            Cell { col: 5; text: Theme.money(line.modelData.lineValue) }
+                            Cell { col: 5; text: line.modelData.warrantyType === "ZA" ? "ZA-FOC  ₹ 0" : Theme.money(line.modelData.lineValue)
+                                color: line.modelData.warrantyType === "ZA" ? Theme.good : Theme.text }
                             Cell { col: 6; text: line.modelData.crmTicket + " · " + line.modelData.droneSerial; color: Theme.muted }
                             Item { width: view.widths[7]; height: parent.height
                                 StatusBadge { anchors.verticalCenter: parent.verticalCenter; status: line.modelData.status } }

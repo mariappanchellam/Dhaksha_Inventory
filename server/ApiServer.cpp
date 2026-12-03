@@ -545,6 +545,16 @@ void ApiServer::registerRoutes()
             return json({{"request", req}});
         });
     });
+    m_http.route("/api/requests/<arg>/warranty", Method::Post, [this](qint64 id, const QHttpServerRequest &r) {
+        return guarded(r, true, [&](const User &u) {
+            QJsonObject body;
+            QString error;
+            if (!parseBody(r, &body))
+                return fail(Status::BadRequest, QStringLiteral("Invalid request."));
+            const QJsonObject updated = m_db->setWarrantyType(id, body.value("partId").toInteger(), body.value("type").toString(), u, &error);
+            return updated.isEmpty() ? fail(Status::BadRequest, error) : json({{"request", updated}});
+        });
+    });
     m_http.route("/api/requests/<arg>/status", Method::Post, [this](qint64 id, const QHttpServerRequest &r) {
         return guarded(r, true, [&](const User &u) {
             QJsonObject body;

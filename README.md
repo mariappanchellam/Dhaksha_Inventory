@@ -144,8 +144,9 @@ Step-by-step guide (public IP, port forwarding, HTTPS):
 | | Customer | Inventory officer |
 |--|----------|-------------------|
 | Search the spares master list (list or picture view, categories) | ✔ | ✔ (and edit, import) |
-| Submit request (ticket number, engineer, drone serial no., location, urgency, date, customer type, remarks, spares + quantities) | ✔ | |
+| Submit request (ticket number, engineer, drone serial no., location, full delivery address, contact phone, urgency, date, customer type, remarks, spares + quantities) | ✔ | |
 | See dealer price / customer price | ✘ | ✔ |
+| Decide the warranty type of each requested item: **ZA-FOC** (free of cost, counts as ₹ 0) or **ZB-Paid** (list price) | view only | ✔ until the request is completed |
 | Change a submitted request | ✘ never | ✘ never (only status, note, courier) |
 | See requests | own only | all customers |
 | Filters: status, text search (ticket, drone serial, part ...), customer, customer type, engineer, urgency, date range, sort | ✔ | ✔ |
