@@ -20,6 +20,7 @@ jobs:
   windows:
     name: 1. Windows executables
     runs-on: windows-2022
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
@@ -67,6 +68,7 @@ jobs:
     name: 2. Web client (WebAssembly)
     needs: windows
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Install tools
@@ -97,6 +99,7 @@ jobs:
     name: 3. Windows installer and zip
     needs: [windows, web]
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     permissions:
       contents: write
     steps:
@@ -113,7 +116,12 @@ jobs:
         run: cd package && zip -r -q ../DhakshaInventory-windows-x64.zip DhakshaInventory
       - name: Build the setup program
         run: |
-          sudo apt-get update && sudo apt-get install -y nsis
+          # a package mirror that does not answer must not block the build for hours
+          for attempt in 1 2 3; do
+            sudo timeout 240 env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y nsis && break
+            sudo timeout 120 apt-get -o Acquire::http::Timeout=30 update || true
+          done
+          makensis -VERSION
           cd packaging/windows
           makensis -V2 -DSRC="$GITHUB_WORKSPACE/package/DhakshaInventory" -DVERSION=1.0.${{ github.run_number }} \
                    -DOUT="$GITHUB_WORKSPACE/DhakshaInventory-Setup.exe" installer.nsi
@@ -141,6 +149,7 @@ jobs:
     name: 3b. Install the setup program on Windows and test it
     needs: [windows-package]
     runs-on: windows-2022
+    timeout-minutes: 45
     permissions:
       contents: write
     steps:
@@ -205,6 +214,7 @@ jobs:
     name: 4. Linux package
     needs: [windows-package]
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     permissions:
       contents: write
     steps:
@@ -257,6 +267,7 @@ jobs:
     name: 5. Android app (APK)
     needs: [windows-package]
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     permissions:
       contents: write
     steps:
